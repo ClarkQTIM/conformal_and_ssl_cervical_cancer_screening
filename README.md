@@ -73,6 +73,18 @@ What the report should reproduce from the audit's `phase8_pretrain_overlap.py` (
 | `test` | 0 | 30 images of 26 women |
 | `test2` | 0 | 25 images of 11 women |
 
+### 3b. Check for copies of test images
+
+The name rule cannot see a test image stored under another name. This check compares file contents: it reads every SEED split image it finds on disk and every manifest image, and counts manifest images that are exact copies of a split image at another path. For `test` and `test2` the count must be zero.
+
+```bash
+python stage1/check_for_copies_of_split_images.py --config configs/manifest.json
+```
+
+It prints counts only and writes `copies_check_report.txt` and `.json` next to the manifest. It finds exact copies of a file; it cannot find a re-saved version of an image or another image of the same woman.
+
+`configs/manifest.json` also names source folders that are left out of the pool entirely (`source_folders_excluded_entirely`), for folders whose origin nobody can vouch for.
+
 ### 4. Smoke run (gate G4)
 
 One architecture, 200 images, 2 epochs. The first command stops after one epoch on purpose and the second resumes, so that resuming is tested. `H` is the manifest's SHA-256, as printed at the end of the manifest report.

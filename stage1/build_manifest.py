@@ -15,6 +15,8 @@ What it does (handoff section 6.1)
      checked) and the SEED split table.
   2. Links each pool image to a SEED woman by its file name (see woman_id.py) and
      marks every image of every woman in an excluded partition (test, test2).
+     Then marks every image of the source folders that the config excludes
+     entirely (folders whose origin nobody can vouch for).
   3. Finds each image file under the image folder by its file name, and notes
      whether it was found once, several times, or not at all.
   4. Opens every remaining image once, fully. Unreadable images are excluded,
@@ -80,17 +82,20 @@ CONFIG_KEYS = [
     "image_root_folder",
     "split_csv",
     "partitions_whose_women_are_excluded",
+    "source_folders_excluded_entirely",
     "output_folder",
     "number_of_processes_for_opening_images",
 ]
 
 OUTCOME_EXCLUDED_WOMAN = "woman is in an excluded partition"
+OUTCOME_EXCLUDED_FOLDER = "source folder is excluded"
 OUTCOME_MISSING = "missing on disk"
 OUTCOME_SEVERAL_DIFFERENT_FILES = "several different files have this name"
 OUTCOME_UNREADABLE = "unreadable"
 OUTCOME_IN_MANIFEST = "in manifest"
 ALL_OUTCOMES = [
     OUTCOME_EXCLUDED_WOMAN,
+    OUTCOME_EXCLUDED_FOLDER,
     OUTCOME_MISSING,
     OUTCOME_SEVERAL_DIFFERENT_FILES,
     OUTCOME_UNREADABLE,
@@ -187,6 +192,31 @@ def mark_images_of_excluded_women(pool_rows, excluded_partitions):
         if row["partition_of_woman"] in excluded_partitions:
             row["outcome"] = OUTCOME_EXCLUDED_WOMAN
             row["detail"] = f"{row['kind_of_link']}; partition {row['partition_of_woman']}"
+
+
+def mark_images_of_excluded_folders(pool_rows, excluded_folders):
+    """Give the outcome 'source folder is excluded' to every remaining image of the folders named in the config.
+
+    Why: for some source folders nobody can say whose images they hold, so it
+    cannot be claimed that they contain no test woman. Chris decided on 2026-11-13
+    to leave such a folder out (`remaining_84_images_without_information`).
+
+    Images already marked for their woman keep that outcome, so the count of
+    excluded-woman images stays complete. A folder name in the config that does
+    not occur in the pool list is an error, so that a misspelt name cannot pass
+    as "nothing to exclude".
+    """
+    folders_in_the_pool_list = set()
+    for row in pool_rows:
+        folders_in_the_pool_list.add(row["source_folder"])
+    for folder in excluded_folders:
+        if folder not in folders_in_the_pool_list:
+            raise ValueError(f"the config excludes the source folder {folder!r}, but the pool list has no such folder")
+
+    for row in pool_rows:
+        if row["outcome"] is None and row["source_folder"] in excluded_folders:
+            row["outcome"] = OUTCOME_EXCLUDED_FOLDER
+            row["detail"] = "folder excluded in the config"
 
 
 def locate_pool_images(pool_rows, paths_of_file_name):
@@ -522,6 +552,7 @@ def format_report(report):
         partition_counts = report["split_table_by_partition"][partition]
         lines.append(f"  {partition}: {partition_counts['images']} images, {partition_counts['women']} women")
     lines.append(f"Excluded partitions: {report['config']['partitions_whose_women_are_excluded']}")
+    lines.append(f"Source folders excluded entirely: {report['config']['source_folders_excluded_entirely']}")
     lines.append("")
     lines.append(f"2024 pool list: {report['images_in_2024_list']} images (SHA-256 {report['pool_list_sha256']})")
     lines.append("Found on disk by file name, over the whole list:")
@@ -583,6 +614,7 @@ def build_manifest(config, pool_list_csv, git_commit):
     print("Step 2 of 6: linking pool images to SEED women by file name", flush=True)
     link_pool_images_to_women(pool_rows, woman_lookup)
     mark_images_of_excluded_women(pool_rows, excluded_partitions)
+    mark_images_of_excluded_folders(pool_rows, config["source_folders_excluded_entirely"])
 
     print("Step 3 of 6: finding the image files on disk", flush=True)
     paths_of_file_name = index_files_by_name(config["image_root_folder"])

@@ -120,6 +120,7 @@ def make_example(tmp_path):
         "image_root_folder": str(image_root),
         "split_csv": str(split_csv),
         "partitions_whose_women_are_excluded": ["test", "test2"],
+        "source_folders_excluded_entirely": [],
         "output_folder": str(tmp_path / "manifest_output"),
         "number_of_processes_for_opening_images": 2,
     }
@@ -301,3 +302,41 @@ def test_config_must_have_exactly_the_expected_keys(tmp_path):
     config_path.write_text(json.dumps(config))
     with pytest.raises(ValueError):
         build_manifest.read_config(config_path)
+
+
+def test_a_source_folder_can_be_excluded_entirely(tmp_path):
+    # Excluding the folder OTHER removes its 5 images whatever their state on disk.
+    # LOWQ and SEED are as before: 6 images in the manifest, 3 excluded for their woman.
+    config, pool_list_csv = make_example(tmp_path)
+    config["source_folders_excluded_entirely"] = ["OTHER"]
+    report = build_manifest.build_manifest(config, pool_list_csv, git_commit="commit-for-the-test")
+
+    all_folders = report["outcomes_by_folder"]["ALL FOLDERS"]
+    assert all_folders[build_manifest.OUTCOME_EXCLUDED_FOLDER] == 5
+    assert all_folders[build_manifest.OUTCOME_EXCLUDED_WOMAN] == 3
+    assert all_folders[build_manifest.OUTCOME_IN_MANIFEST] == 6
+    assert all_folders[build_manifest.OUTCOME_UNREADABLE] == 0
+    assert all_folders[build_manifest.OUTCOME_MISSING] == 0
+    assert report["counts_add_up"] is True
+    assert "OTHER" not in report["links_in_manifest_by_folder"]
+    assert report["outcomes_by_folder"]["OTHER"][build_manifest.OUTCOME_EXCLUDED_FOLDER] == 5
+
+
+def test_an_image_of_a_test_woman_keeps_that_outcome_even_in_an_excluded_folder(tmp_path):
+    # LOWQ holds 2 images of test and test2 women and 2 other images. Excluding LOWQ
+    # must leave the count of excluded-woman images complete (3), and mark the other 2.
+    config, pool_list_csv = make_example(tmp_path)
+    config["source_folders_excluded_entirely"] = ["LOWQ"]
+    report = build_manifest.build_manifest(config, pool_list_csv, git_commit="commit-for-the-test")
+
+    assert report["outcomes_by_folder"]["ALL FOLDERS"][build_manifest.OUTCOME_EXCLUDED_WOMAN] == 3
+    assert report["outcomes_by_folder"]["LOWQ"][build_manifest.OUTCOME_EXCLUDED_WOMAN] == 2
+    assert report["outcomes_by_folder"]["LOWQ"][build_manifest.OUTCOME_EXCLUDED_FOLDER] == 2
+
+
+def test_excluding_a_folder_that_is_not_in_the_pool_list_is_an_error(tmp_path):
+    config, pool_list_csv = make_example(tmp_path)
+    config["source_folders_excluded_entirely"] = ["OTHRE"]  # a misspelt name
+    with pytest.raises(ValueError) as error:
+        build_manifest.build_manifest(config, pool_list_csv, git_commit="commit-for-the-test")
+    assert "no such folder" in str(error.value)

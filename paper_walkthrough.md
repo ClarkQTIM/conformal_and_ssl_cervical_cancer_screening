@@ -9,7 +9,7 @@
 3. No patient-level information: counts and summaries only.
 4. Every decision carries a date and the person who made it.
 
-**Status (2026-11-12).** Stage 1 (DINOv1 pretraining). Gate G1 (design) passed by Chris. Both parts of the Stage 1 code are written and await Chris's file-by-file review (gate G2): part 1 (DINO core, manifest builder, dataset, backbones) and part 2 (training script, records, checkpoints, speed measurement, launch scripts). Nothing has been run on patient data or on a GPU.
+**Status (2026-11-13, morning).** Stage 1 (DINOv1 pretraining). Gate G1 passed. The server's copy of the repo is at commit `7c96cca` (parts 1 to 3) and all 82 tests pass there. The manifest is built (71,892 images). Not yet done: the smoke run, the speed measurement and the launch. The file-by-file review (gate G2) is paused part-way at Chris's request and resumes once the runs are training. Nothing has run on a GPU yet.
 
 ---
 
@@ -50,6 +50,9 @@
 | 2026-11-12 | Official DINO's line is restored in `MultiCropWrapper.forward` in place of the fork's bare `except:`. | Chris, on the assistant's recommendation | chat; `DIFF_VS_FORK.md` C1 |
 | 2026-11-12 | Gate G1 passed. | Chris | chat |
 | 2026-11-12 | Chris asked to launch the runs before the file-by-file review (G2) is finished, because of the time the runs take, and to finish the review while they train. Conditions proposed by the assistant: the server tests, the manifest check and the smoke run come first; no pretraining output is used downstream until the review is complete; a review finding that affects training restarts the affected runs. | Chris (request); conditions awaiting his confirmation | chat |
+| 2026-11-13 | The source folder `remaining_84_images_without_information` is dropped from the pool: nobody can say whose images it holds. | Chris | chat; `configs/manifest.json`, part 4 |
+| 2026-11-13 | The 95 constant (blank) images stay in the pool. The Methods are to note that the pool holds some poor images. | Chris | chat |
+| 2026-11-13 | A content check is added: no manifest image may be an exact copy of a `test` or `test2` image at another path (`stage1/check_for_copies_of_split_images.py`). | assistant | repo, part 4 |
 | 2026-11-12 | The manifest's SHA-256 and the number of data-loading workers are given on the command line at launch and recorded in each run's `run_starts.jsonl`, so that no new commit is needed between building the manifest and launching. | assistant | repo, part 3 |
 
 ## 3. Stage 1 methods, as planned
@@ -181,7 +184,10 @@ What follows: for the nine folders without prefixes, independence from the SEED 
 ## 5. Open items
 
 - Chris: review the code (gate G2), then run the tests and the manifest builder on the server (gate G3).
-- After the speed measurement: choose `--num-workers` and decide which GPU each run uses.
+- Open with Chris: for the folders whose names carry no prefix (PAVE, NEVADA, the three Itoju_Nigeria folders, mobileODT, IRIS_DR, IRIS_cambodia), either a table giving study and woman per image, or his confirmation that these collections come from studies other than the five SEED studies. His answer so far (2026-11-13): the folders are old and no longer used, and the aim is to make sure no women are mixed up.
+- The manifest of 2026-11-12 (71,892 images) is superseded by the folder drop. Rebuild at the part 4 commit, then run the copies check.
+- The first 40 lines of `manifest_report.txt`.
+- Smoke run with a resume, then the speed measurement: choose `--num-workers` and decide which GPU each run uses.
 - Finish the file-by-file review (G2). Reviewed so far with Chris, with each file's tests passing on the server: `DIFF_VS_FORK.md` and `dino_core/`, `common/intensity.py`, `stage1/woman_id.py`, `stage1/image_files.py`, `stage1/check_manifest.py`. Still to review: `stage1/build_manifest.py` (section 1 of 3 shown), `stage1/pretrain_dataset.py`, `common/backbones.py`, `common/run_records.py`, and all of parts 2 and 3.
 - How pool images without a prefix are handled. 1,172 of the split images carry no prefix (17,013 − 15,841, computed here by hand, to be replaced by the manifest step's count). For a pool image whose woman cannot be established, "zero overlap by woman" cannot be checked, so the manifest report must count such images by folder and Chris must say whether each folder can contain SEED women.
 - Confirm the output folder.
@@ -192,7 +198,12 @@ What follows: for the nine folders without prefixes, independence from the SEED 
 
 | Item | Status |
 |---|---|
-| Manifest counts, by source collection, before and after each exclusion | *pending* (G3) |
+| Manifest, built on the server 2026-11-12 at commit `7c96cca` | 71,892 images. SHA-256 `1bb4e61f3af0422e80b62fd6688148e5547aa3920d47e3d9f7ff23a2a7b47864`. Check after writing: 0 images of `test` or `test2` women by exact file name, 0 by prefix. Counts add up to the 2024 list: True. Source for this row and the five below: `manifest_report.txt` as pasted by Chris, 2026-11-12. The first 40 lines of the report (outcomes by folder, found-on-disk, links by partition, split table) have not been seen by the assistant yet. |
+| Manifest images by source folder | PAVE 21,970; NEVADA 15,396; Itoju_Nigeria 14,567; SEED 6,593; CVT_Low_Qual 4,365; Itoju_Nigeria_No_DC_Labels 3,603; mobileODT_harvard_masked_images 2,184; ALTS_NHS_Low_Qual 926; Itoju_Nigeria_No_Qual_Labels 877; IRIS_DR 835; IRIS_cambodia 505; remaining_84_images_without_information 71. |
+| Links to SEED women in the 2024 list | CVT_Low_Qual: 129 images linked by prefix to 87 women. SEED folder: 6,593 images linked by exact file name to 3,834 women. No other folder has a linked image. |
+| Links to SEED women in the manifest | SEED folder: 6,593 images of 3,834 women. CVT_Low_Qual: 74 images linked by prefix to 50 women. Not linked: 65,225 images, of which 5,217 have a prefix (4,257 distinct prefixes; CVT_Low_Qual 4,291 and ALTS_NHS_Low_Qual 926) and 60,008 have no prefix (the other nine folders). |
+| Unreadable images, excluded | 27: 13 `UnidentifiedImageError`, 14 `OSError`. |
+| Properties of the manifest images | All RGB. Width 480 to 6,016 pixels (median 2,736); height 480 to 5,120 (median 2,880). Megapixels: median 5.80608, 90th percentile 15.925248, largest 24.160256. Intensity step: 61,676 already span 0 to 255 (unchanged), 10,121 stretched, 95 constant (become black). |
 | Unit-test results, assistant's workspace (the server's library versions; no GPU, no downloads) | 79 passed; 3 not run because they download ImageNet weights. Source: `pytest -m "not needs_internet"`, parts 1 to 3 of the code, 2026-11-12. |
 | Learning-rate schedule against the 2024 logs | With the redo's settings, the fork's scheduler reproduces the mean learning rate and weight decay logged for every logged epoch of the three 2024 runs (relative tolerance 1e-9). Source: `tests/test_schedules_match_2024_logs.py`. |
 | Dry run of the training script on a CPU, assistant's workspace | With GPU-only calls replaced by stand-ins and 24 made-up images: a first start stopped after one epoch, a resume, all records written, and the checkpoint read back with `weights_only=True`. It found one defect, since fixed: the fork's loop leaves numpy numbers in the optimizer's settings, which safe loading refuses. This run proves nothing about speed or results. |
