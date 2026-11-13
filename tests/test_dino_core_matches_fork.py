@@ -139,3 +139,45 @@ def test_no_bare_except_on_the_training_path(repo_root):
     # One bare except remains in utils.py. It is official DINO's own, inside
     # `compute_map`, a helper for image-retrieval benchmarks that this repo never calls.
     assert count_bare_excepts((repo_root / "dino_core" / "utils.py").read_text()) == ["compute_map"]
+
+
+# The training script (stage1/pretrain_dino.py) is new, but it contains these runs of
+# lines from the fork's main_dino.py word for word. Each pair is (first line, last line).
+FORK_LINES_COPIED_INTO_THE_TRAINING_SCRIPT = [
+    (306, 315),  # the sampler, the data loader, and the "Data loaded" print
+    (443, 472),  # wrapping student and teacher: multi-crop wrapper, SyncBatchNorm, DistributedDataParallel
+    (487, 494),  # building the DINO loss
+    (497, 497),  # the optimizer's parameter groups
+    (501, 501),  # the SGD optimizer
+    (504, 507),  # the mixed-precision scaler
+    (510, 524),  # the learning-rate, weight-decay and teacher-momentum schedules
+    (548, 548),  # telling the sampler which epoch it is
+]
+
+
+def test_training_script_contains_the_forks_lines_word_for_word(repo_root):
+    fork_lines = (fork_folder(repo_root) / "main_dino.py").read_text().split("\n")
+    our_lines = [line.strip() for line in (repo_root / "stage1" / "pretrain_dino.py").read_text().split("\n")]
+
+    for first_line, last_line in FORK_LINES_COPIED_INTO_THE_TRAINING_SCRIPT:
+        wanted = [line.strip() for line in fork_lines[first_line - 1:last_line]]
+        found = False
+        for start in range(len(our_lines) - len(wanted) + 1):
+            if our_lines[start:start + len(wanted)] == wanted:
+                found = True
+                break
+        assert found, f"fork lines {first_line}-{last_line} are not in stage1/pretrain_dino.py word for word"
+
+
+def test_training_script_has_no_stopping_rule_and_no_loose_loading(repo_root):
+    our_text = (repo_root / "stage1" / "pretrain_dino.py").read_text()
+    checkpoint_text = (repo_root / "stage1" / "checkpoints.py").read_text()
+    # the fork's early-stopping variables (main_dino.py lines 266-269 and 555-566) are gone
+    for forbidden in ["patience", "epochs_without_improvement", "best_loss"]:
+        assert forbidden not in our_text
+    # the fork's loose resume is not called, and nothing is loaded with strict=False
+    assert "restart_from_checkpoint" not in our_text
+    assert "strict=False" not in our_text
+    assert "strict=False" not in checkpoint_text.replace("`load_state_dict(strict=False)`", "")
+    assert count_bare_excepts(our_text) == []
+    assert count_bare_excepts(checkpoint_text) == []

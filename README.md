@@ -2,7 +2,7 @@
 
 A redo of the study behind *Lessons Learned Applying Self-Supervision and Conformal Prediction to Cervical Cancer Screening*, with the problems the audit found fixed in the design. The plan is `HANDOFF_REDO.md` (2026-11-12). The running record of methods, paths and decisions is `paper_walkthrough.md`.
 
-**Status: Stage 1 (DINOv1 pretraining), part 1.** This part holds the copied DINO code, the manifest builder, the dataset, the backbones and their tests. The training script, its records, the speed measurement and the launch scripts come in part 2.
+**Status: Stage 1 (DINOv1 pretraining), parts 1 and 2.** Part 1: the copied DINO code, the manifest builder, the dataset, the backbones. Part 2: the training script, its records and checkpoints, the speed measurement and the launch scripts. The configs still need the manifest's SHA-256, which is set after gate G3.
 
 ## Rules this repo follows
 
@@ -19,7 +19,8 @@ A redo of the study behind *Lessons Learned Applying Self-Supervision and Confor
 |---|---|
 | `dino_core/` | The DINO algorithm, copied from the 2024 fork. See `DIFF_VS_FORK.md` for every change. |
 | `common/` | Code shared by all stages: the intensity step, the backbones, record keeping. |
-| `stage1/` | Pretraining: image-to-woman rule, manifest builder and checker, image opening, dataset. |
+| `stage1/` | Pretraining: image-to-woman rule, manifest builder and checker, image opening, dataset, config reader, checkpoints, the training script, the speed measurement. |
+| `launch/` | Two small shell scripts that start a command on one GPU. |
 | `configs/` | Settings, as JSON files with fixed sets of keys. |
 | `tests/` | Small tests with expected values that can be checked by hand. |
 | `provenance/fork_1f9fca4/` | The fork's three DINO files, byte for byte, for reference and for the tests. |
@@ -71,3 +72,59 @@ What the report should reproduce from the audit's `phase8_pretrain_overlap.py` (
 | `val` | 924 images | 10 images of 6 women |
 | `test` | 0 | 30 images of 26 women |
 | `test2` | 0 | 25 images of 11 women |
+
+### 4. Set the manifest hash (after gate G3)
+
+The pretraining configs name the manifest by its SHA-256, which the manifest report prints. It is put into `configs/stage1_*.json` in a new bundle. Until then the training script refuses to start.
+
+### 5. Smoke run (gate G4)
+
+One architecture, 200 images, 2 epochs. The first command stops after one epoch on purpose, and the second resumes, so that resuming is tested.
+
+```bash
+OUT=/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage1
+launch/with_gpu.sh 0 29501 python stage1/pretrain_dino.py --config configs/stage1_smoke_test_resnet50.json --stop-after-epoch 1
+launch/with_gpu.sh 0 29501 python stage1/pretrain_dino.py --config configs/stage1_smoke_test_resnet50.json --resume
+
+ls $OUT/runs/smoke_test_resnet50
+cat $OUT/runs/smoke_test_resnet50/log.txt
+cat $OUT/runs/smoke_test_resnet50/starting_weights.json $OUT/runs/smoke_test_resnet50/manifest_used.json
+cat $OUT/runs/smoke_test_resnet50/checkpoint_hashes.json $OUT/runs/smoke_test_resnet50/effective_transforms.json
+```
+
+None of the printed files holds patient-level information. `launch/with_gpu.sh <GPU index> <port> <command>` picks the GPU and gives the run its own port; two runs on one machine need two ports.
+
+### 6. Speed measurement (gate G4)
+
+```bash
+SPEED=$OUT/speed
+mkdir -p $SPEED
+
+# the GPU part, one architecture at a time (random numbers instead of images)
+for A in densenet121 resnet50 efficientnet_v2_s; do
+  launch/with_gpu.sh 0 29511 python stage1/measure_speed.py --mode gpu --config configs/stage1_$A.json \
+      --steps 60 --images-per-epoch 71976 --output $SPEED/gpu_$A.json
+done
+
+# the data part: images per second for several numbers of workers (reads manifest images, no GPU)
+python stage1/measure_speed.py --mode data --config configs/stage1_resnet50.json \
+    --workers 16 32 64 --rounds 3 --output $SPEED/data.json
+
+# the two combined, for each architecture
+for A in densenet121 resnet50 efficientnet_v2_s; do
+  python stage1/measure_speed.py --mode project --gpu-result $SPEED/gpu_$A.json --data-result $SPEED/data.json \
+      --planned-epochs 100 --output $SPEED/projection_$A.json
+done
+```
+
+To see what sharing a GPU costs, start `--mode gpu` for two architectures at the same moment on the same GPU index, with different ports, and compare with each alone.
+
+### 7. The three runs (after gate G4)
+
+```bash
+launch/start_in_background.sh 0 29501 $OUT/logs/dino_densenet121.log       python stage1/pretrain_dino.py --config configs/stage1_densenet121.json
+launch/start_in_background.sh 1 29502 $OUT/logs/dino_resnet50.log          python stage1/pretrain_dino.py --config configs/stage1_resnet50.json
+launch/start_in_background.sh 1 29503 $OUT/logs/dino_efficientnet_v2_s.log python stage1/pretrain_dino.py --config configs/stage1_efficientnet_v2_s.json
+```
+
+Which GPU each run uses is decided from the speed measurement. To continue a run that stopped, repeat its command with `--resume` at the end. Progress: `$OUT/runs/<run name>/log.txt` gains one line per finished epoch.

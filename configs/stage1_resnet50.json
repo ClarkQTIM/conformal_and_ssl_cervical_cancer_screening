@@ -1,0 +1,48 @@
+{
+  "run": {
+    "run_name": "dino_resnet50",
+    "architecture": "resnet50",
+    "starting_weights": "supervised_imagenet",
+    "manifest_csv": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage1/manifest/manifest.csv",
+    "manifest_sha256": "SET AFTER GATE G3 FROM THE MANIFEST REPORT",
+    "split_csv": "/scratch90/chris_/ssl_conformal_pave/csvs/SEED_three_class_ground_truths.csv",
+    "partitions_whose_women_are_excluded": [
+      "test",
+      "test2"
+    ],
+    "output_folder": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage1/runs/dino_resnet50",
+    "maximum_number_of_images": null,
+    "checkpoint_every_epochs": 10
+  },
+  "dino": {
+    "out_dim": 65536,
+    "norm_last_layer": true,
+    "momentum_teacher": 0.996,
+    "use_bn_in_head": false,
+    "warmup_teacher_temp": 0.04,
+    "teacher_temp": 0.04,
+    "warmup_teacher_temp_epochs": 0,
+    "use_fp16": true,
+    "weight_decay": 0.0001,
+    "weight_decay_end": 0.0001,
+    "clip_grad": 3.0,
+    "batch_size_per_gpu": 64,
+    "epochs": 100,
+    "freeze_last_layer": 1,
+    "lr": 0.03,
+    "warmup_epochs": 10,
+    "min_lr": 1e-06,
+    "optimizer": "sgd",
+    "global_crops_scale": [
+      0.14,
+      1.0
+    ],
+    "local_crops_number": 8,
+    "local_crops_scale": [
+      0.05,
+      0.14
+    ],
+    "seed": 0,
+    "num_workers": 10
+  }
+}

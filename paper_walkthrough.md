@@ -9,7 +9,7 @@
 3. No patient-level information: counts and summaries only.
 4. Every decision carries a date and the person who made it.
 
-**Status (2026-11-12).** Stage 1 (DINOv1 pretraining). Gate G1 (design) passed by Chris. Part 1 of the code (DINO core, manifest builder, dataset, backbones, tests) is written and awaits Chris's file-by-file review (gate G2). Nothing has been run on patient data.
+**Status (2026-11-12).** Stage 1 (DINOv1 pretraining). Gate G1 (design) passed by Chris. Both parts of the Stage 1 code are written and await Chris's file-by-file review (gate G2): part 1 (DINO core, manifest builder, dataset, backbones) and part 2 (training script, records, checkpoints, speed measurement, launch scripts). Nothing has been run on patient data or on a GPU.
 
 ---
 
@@ -178,8 +178,8 @@ What follows: for the nine folders without prefixes, independence from the SEED 
 
 ## 5. Open items
 
-- Chris: review part 1 of the code (gate G2), then run the tests and the manifest builder on the server (gate G3).
-- Part 2 of the code: training script, run records, speed measurement, launch scripts, smoke-run config.
+- Chris: review the code (gate G2), then run the tests and the manifest builder on the server (gate G3).
+- After G3: put the manifest's SHA-256 into `configs/stage1_*.json` (new bundle). After the speed measurement: set `num_workers` and decide which GPU each run uses.
 - How pool images without a prefix are handled. 1,172 of the split images carry no prefix (17,013 − 15,841, computed here by hand, to be replaced by the manifest step's count). For a pool image whose woman cannot be established, "zero overlap by woman" cannot be checked, so the manifest report must count such images by folder and Chris must say whether each folder can contain SEED women.
 - Confirm the output folder.
 - Compare weight decay and crop scales in §3.5 and §3.3 with the paper's Section 4.4.
@@ -190,7 +190,9 @@ What follows: for the nine folders without prefixes, independence from the SEED 
 | Item | Status |
 |---|---|
 | Manifest counts, by source collection, before and after each exclusion | *pending* (G3) |
-| Unit-test results, assistant's workspace (the server's library versions; no GPU, no downloads) | 54 passed; 3 not run because they download ImageNet weights. Source: `pytest -m "not needs_internet"`, part 1 of the code, 2026-11-12. |
+| Unit-test results, assistant's workspace (the server's library versions; no GPU, no downloads) | 79 passed; 3 not run because they download ImageNet weights. Source: `pytest -m "not needs_internet"`, parts 1 and 2 of the code, 2026-11-12. |
+| Learning-rate schedule against the 2024 logs | With the redo's settings, the fork's scheduler reproduces the mean learning rate and weight decay logged for every logged epoch of the three 2024 runs (relative tolerance 1e-9). Source: `tests/test_schedules_match_2024_logs.py`. |
+| Dry run of the training script on a CPU, assistant's workspace | With GPU-only calls replaced by stand-ins and 24 made-up images: a first start stopped after one epoch, a resume, all records written, and the checkpoint read back with `weights_only=True`. It found one defect, since fixed: the fork's loop leaves numpy numbers in the optimizer's settings, which safe loading refuses. This run proves nothing about speed or results. |
 | Unit-test results, server | *pending* (G3) |
 | Smoke-run records | *pending* (G4) |
 | Speed measurements and projected run times | *pending* (G4) |

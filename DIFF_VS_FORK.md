@@ -2,9 +2,9 @@
 
 **Reference.** github.com/ClarkQTIM/SSL at commit `1f9fca47a8724c30922c70b4cfd597fd0c3fe8fb`, folder `custom_dino/`. Byte-for-byte copies of its `main_dino.py`, `utils.py` and `vision_transformer.py` are in `provenance/fork_1f9fca4/custom_dino/`.
 
-**Status: part 1.** This part covers the copied DINO code (`dino_core/`) and the data side (manifest, dataset, backbones). The training script arrives in part 2, and its entries will be added to sections 3 and 5 then.
+**Status: parts 1 and 2.** Part 1 covers the copied DINO code (`dino_core/`) and the data side (manifest, dataset, backbones). Part 2 adds the training script, its records, checkpoints, the speed measurement and the launch scripts.
 
-**How this document is checked.** `tests/test_dino_core_matches_fork.py` takes the fork's files, applies the changes listed in section 2 line by line, and requires the result to equal `dino_core/`. Any other edit to the DINO code makes a test fail.
+**How this document is checked.** `tests/test_dino_core_matches_fork.py` takes the fork's files, applies the changes listed in section 2 line by line, and requires the result to equal `dino_core/`. Any other edit to the DINO code makes a test fail. The same file checks that the training script contains the fork's lines listed in section 3 word for word.
 
 ---
 
@@ -100,9 +100,25 @@
 | 295–304 | choice between an image folder and a CSV | the manifest (`stage1/build_manifest.py`) | T3, T12: one checked list of images |
 | 317–433 | backbone construction, eight branches chosen by name | `common/backbones.py`, three explicit functions | T5: ResNet50 now starts from supervised ImageNet weights; ViT, XCiT and HuggingFace branches are not used by this study |
 | 591–661 | `save_views`, `save_single_image_views` | nothing | see C2 |
-| 158–256, 266–293, 435–439, 475–484, 526–543, 555–586, 837–861 | argument parser, early stopping, saving of arguments and records, resume, checkpoint and log writing | part 2 | T4 and the records in handoff section 2.3; listed in detail with part 2 |
+| 158–256 | argument parser with default values | `stage1/config.py`, `configs/stage1_*.json` | every setting is a named field with no default; `tests/test_config.py` compares the values with the 2024 `training_args` |
+| 259–264 | start of `train_dino` | `main` in `stage1/pretrain_dino.py` | `init_distributed_mode`, `fix_random_seeds` and `cudnn.benchmark = True` are kept; the print of the git state is replaced by the clean-repo check and `run_starts.jsonl` |
+| 266–269, 555–566 | loss-based stopping rule | nothing | T4: a fixed number of epochs |
+| 272–293 | building the transform and saving its text | `build_dino_augmentation`, `describe_dino_augmentation`, `effective_transforms.json` | the record now also holds the blur settings, which the printed text hides |
+| 435–439, 475–484, 837–861 | saving the model text, `training_records`, `training_args`, elapsed time | `write_records_of_a_fresh_start`, `log.txt`, `run_starts.jsonl` | handoff section 2.3 |
+| 498–503 | `adamw` and `lars` optimizer branches | nothing | the 2024 runs used `sgd`; the config reader refuses anything else |
+| 526–543 | resume through `utils.restart_from_checkpoint`, which loads with `strict=False` | `stage1/checkpoints.py`, `--resume` | strict loading; resume is asked for explicitly; settings must match the run that wrote the checkpoint |
+| 569–586 | checkpoint and log writing | the loop in `main`; `stage1/checkpoints.py` | see below |
 
-Carried over word for word in part 2: lines 444–473 (student and teacher wrapping), 487–494 (loss construction), 497–507 (optimizer, the `sgd` line), 510–523 (schedules) and 547–553 (the epoch loop's call).
+**Checkpoints, compared with the fork's.** The names inside are the fork's (`student`, `teacher`, `optimizer`, `epoch`, `dino_loss`, `fp16_scaler`), and the tensor names are the same (`module.backbone...`, `module.head...`), so 2024 and new checkpoints can be read by the same code. Differences:
+
+- A checkpoint is written after every epoch, with no stopping rule before it. In the fork the stopping rule left the loop before the last trained epoch was saved.
+- Numbered copies are kept after epochs 10, 20, …, 100 (the fork: every 20, counted from 0). Their SHA-256 hashes go to `checkpoint_hashes.json`.
+- `args` (a Python object) is replaced by `config` (plain data), and the optimizer's settings are stored as plain numbers. The fork's loop puts numpy numbers there, which torch's safe loading refuses. With both changes a checkpoint loads with `weights_only=True`.
+- Files are written under a temporary name and then renamed, so a crash cannot leave half a checkpoint.
+
+**Fork lines that the training script contains word for word** (checked by a test): 306–315 (sampler and data loader), 443–472 (wrapping student and teacher), 487–494 (the loss), 497 and 501 (parameter groups and SGD), 504–507 (mixed-precision scaler), 510–524 (the three schedules), 548 (epoch for the sampler). The call of `train_one_epoch` (551–553) is the fork's without its last argument, `args.output_dir`, which only served the view saving.
+
+**Resuming, compared with an uninterrupted run.** The order of images in each epoch is the same, because the sampler is seeded by the epoch number. The random crops are not the ones an uninterrupted run would have drawn, because random-number states are not saved. That is also how the fork behaves.
 
 ## 4. Differences that come from library versions, not from code
 
@@ -111,4 +127,4 @@ Carried over word for word in part 2: lines 444–473 (student and teacher wrapp
 
 ## 5. Which parts of `utils.py` the redo calls
 
-Part 1 calls only `GaussianBlur` (through `DataAugmentationDINO`). The full list comes with part 2. The rest of the file is unused and kept so that the file stays whole.
+`init_distributed_mode`, `fix_random_seeds`, `MultiCropWrapper`, `has_batchnorms`, `get_params_groups`, `cosine_scheduler` and `get_world_size` are called by the training script. `MetricLogger`, `clip_gradients` and `cancel_gradients_last_layer` are called inside `train_one_epoch`, `GaussianBlur` inside `DataAugmentationDINO`, and `trunc_normal_` inside `DINOHead`. The rest of the file is unused and kept so that the file stays whole.
