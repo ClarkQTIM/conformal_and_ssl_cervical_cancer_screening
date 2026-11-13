@@ -1,0 +1,8 @@
+{
+  "pool_list_sha256": "8357aa6463d70f441b87fbb0cf40d22f9a81470e28947e6db071b0828d609996",
+  "image_root_folder": "/scratch90/chris_/pave_consortium_projects/data/master_images",
+  "split_csv": "/scratch90/chris_/ssl_conformal_pave/csvs/SEED_three_class_ground_truths.csv",
+  "partitions_whose_women_are_excluded": ["test", "test2"],
+  "output_folder": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage1/manifest",
+  "number_of_processes_for_opening_images": 32
+}

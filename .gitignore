@@ -1,0 +1,4 @@
+# Python and pytest leave these behind; they are not part of the code.
+__pycache__/
+*.pyc
+.pytest_cache/
