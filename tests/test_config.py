@@ -27,15 +27,12 @@ CONFIG_FILE_OF_ARCHITECTURE = {
 #   saveckp_freq    replaced by run.checkpoint_every_epochs (10 instead of 20)
 #   dist_url        a fixed value in stage1/config.py, not a setting
 #   local_rank      unused by the fork's own code
+#   num_workers     a speed setting, given on the command line when a run starts
+#                   (2024 used 10); it does not change what the model is trained on
 ARGUMENTS_OF_2024_NOT_CARRIED_OVER = {
     "arch", "patch_size", "drop_path_rate", "data_path", "output_dir", "saveckp_freq", "dist_url", "local_rank",
+    "num_workers",
 }
-
-# The number of data-loading workers is a speed setting. It is set from the speed
-# measurement and may differ from 2024's value (10) without changing the method.
-SETTINGS_THAT_MAY_DIFFER_FROM_2024 = {"num_workers"}
-
-A_VALID_HASH = "0" * 64
 
 
 def read_json(path):
@@ -43,10 +40,9 @@ def read_json(path):
         return json.load(json_file)
 
 
-def write_config_with_a_hash(repo_root, tmp_path, file_name, changes=None):
-    """Copy a repo config to a temporary file with a well-formed manifest hash, plus optional changes."""
+def write_changed_config(repo_root, tmp_path, file_name, changes):
+    """Copy a repo config to a temporary file after applying `changes` to it."""
     config = read_json(repo_root / "configs" / file_name)
-    config["run"]["manifest_sha256"] = A_VALID_HASH
     if changes is not None:
         changes(config)
     config_path = tmp_path / file_name
@@ -61,8 +57,6 @@ def test_dino_settings_are_the_2024_settings(repo_root, architecture):
 
     for name, value in dino_settings.items():
         assert name in arguments_2024, name
-        if name in SETTINGS_THAT_MAY_DIFFER_FROM_2024:
-            continue
         assert value == arguments_2024[name], name
 
     assert set(arguments_2024.keys()) - set(dino_settings.keys()) == ARGUMENTS_OF_2024_NOT_CARRIED_OVER
@@ -96,31 +90,26 @@ def test_the_smoke_test_differs_from_the_real_run_only_where_listed(repo_root):
 
 
 @pytest.mark.parametrize("file_name", sorted(CONFIG_FILE_OF_ARCHITECTURE.values()) + ["stage1_smoke_test_resnet50.json"])
-def test_every_config_loads_once_its_manifest_hash_is_set(repo_root, tmp_path, file_name):
-    config = load_training_config(write_config_with_a_hash(repo_root, tmp_path, file_name))
+def test_every_config_loads(repo_root, file_name):
+    config = load_training_config(repo_root / "configs" / file_name)
     assert config["run"]["starting_weights"] == "supervised_imagenet"
     assert config["run"]["partitions_whose_women_are_excluded"] == ["test", "test2"]
-
-
-def test_a_config_without_a_real_manifest_hash_is_refused(repo_root, tmp_path):
-    def break_the_hash(config):
-        config["run"]["manifest_sha256"] = "not set yet"
-    with pytest.raises(ValueError) as error:
-        load_training_config(write_config_with_a_hash(repo_root, tmp_path, "stage1_resnet50.json", break_the_hash))
-    assert "manifest_sha256" in str(error.value)
+    # these two are given on the command line when a run starts, not in the file
+    assert "manifest_sha256" not in config["run"]
+    assert "num_workers" not in config["dino"]
 
 
 def test_unknown_and_missing_keys_are_refused(repo_root, tmp_path):
     def add_a_misspelt_key(config):
         config["dino"]["learning_rate"] = 0.03
     with pytest.raises(ValueError) as error:
-        load_training_config(write_config_with_a_hash(repo_root, tmp_path, "stage1_resnet50.json", add_a_misspelt_key))
+        load_training_config(write_changed_config(repo_root, tmp_path, "stage1_resnet50.json", add_a_misspelt_key))
     assert "unexpected keys ['learning_rate']" in str(error.value)
 
     def remove_a_key(config):
         del config["dino"]["lr"]
     with pytest.raises(ValueError) as error:
-        load_training_config(write_config_with_a_hash(repo_root, tmp_path, "stage1_resnet50.json", remove_a_key))
+        load_training_config(write_changed_config(repo_root, tmp_path, "stage1_resnet50.json", remove_a_key))
     assert "missing keys ['lr']" in str(error.value)
 
 
@@ -139,14 +128,15 @@ def test_settings_the_redo_does_not_allow_are_refused(repo_root, tmp_path):
 
     for change in [use_the_2024_architecture_name, use_other_starting_weights, use_another_optimizer, warm_up_longer_than_the_run]:
         with pytest.raises(ValueError):
-            load_training_config(write_config_with_a_hash(repo_root, tmp_path, "stage1_resnet50.json", change))
+            load_training_config(write_changed_config(repo_root, tmp_path, "stage1_resnet50.json", change))
 
 
-def test_fork_style_arguments_carry_the_settings_unchanged(repo_root, tmp_path):
-    config = load_training_config(write_config_with_a_hash(repo_root, tmp_path, "stage1_resnet50.json"))
+def test_fork_style_arguments_carry_the_settings_unchanged(repo_root):
+    config = load_training_config(repo_root / "configs" / "stage1_resnet50.json")
     config_before = copy.deepcopy(config)
-    args = make_fork_style_arguments(config)
+    args = make_fork_style_arguments(config, num_workers=12)
 
+    assert args.num_workers == 12
     assert args.lr == 0.03
     assert args.batch_size_per_gpu == 64
     assert args.epochs == 100

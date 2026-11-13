@@ -27,7 +27,7 @@ to be worked out by hand.
 Examples (on the server):
     launch/with_gpu.sh 0 29511 python stage1/measure_speed.py --mode gpu \\
         --config configs/stage1_resnet50.json --steps 60 --images-per-epoch 71976 --output <folder>/gpu_resnet50.json
-    python stage1/measure_speed.py --mode data \\
+    python stage1/measure_speed.py --mode data --manifest-sha256 <hash> \\
         --config configs/stage1_resnet50.json --workers 16 32 64 --rounds 3 --output <folder>/data.json
     python stage1/measure_speed.py --mode project \\
         --gpu-result <folder>/gpu_resnet50.json --data-result <folder>/data.json --output <folder>/projection_resnet50.json
@@ -52,7 +52,7 @@ import torch.backends.cudnn as cudnn
 import utils  # dino_core/utils.py, from the fork
 from dino import train_one_epoch  # dino_core/dino.py, from the fork
 
-from common.environment_record import collect_environment
+from common.environment_record import collect_environment, raise_open_file_limit_to_maximum
 from common.intensity import stretch_image_to_full_8bit_range
 from common.run_records import write_json_file
 from stage1.config import load_training_config, make_fork_style_arguments
@@ -92,7 +92,7 @@ def measure_gpu_step(config, number_of_steps, images_per_epoch):
         raise ValueError(f"--steps must be at least {WARM_UP_STEPS}")
     check_launch_environment()
 
-    args = make_fork_style_arguments(config)
+    args = make_fork_style_arguments(config, num_workers=0)  # no data loader is used in this mode
     planned_epochs = args.epochs
     args.epochs = 1  # the schedules only need to cover the measured steps
     args.warmup_epochs = 0
@@ -179,15 +179,16 @@ def time_the_parts_of_loading_one_image(image_paths, augmentation):
     }
 
 
-def measure_data_loading(config, list_of_worker_counts, rounds):
+def measure_data_loading(config, expected_manifest_sha256, list_of_worker_counts, rounds):
     """Measure images per second from the data loader for each number of workers.
 
     Each worker builds whole batches by itself, so batches arrive in bursts of one
     per worker. To average over whole bursts, each measurement runs from the
     creation of the loader until `rounds` batches per worker have arrived.
     """
-    image_paths, manifest_record = load_and_check_manifest(config["run"])
-    args = make_fork_style_arguments(config)
+    open_file_limit = raise_open_file_limit_to_maximum()
+    image_paths, manifest_record = load_and_check_manifest(config["run"], expected_manifest_sha256)
+    args = make_fork_style_arguments(config, num_workers=0)  # each measurement below sets its own number
     augmentation = build_dino_augmentation(args.global_crops_scale, args.local_crops_scale, args.local_crops_number)
     dataset = PretrainingImageDataset(image_paths, augmentation)
 
@@ -237,6 +238,7 @@ def measure_data_loading(config, list_of_worker_counts, rounds):
         "manifest_sha256": manifest_record["manifest_sha256"],
         "one_image_in_one_process": time_the_parts_of_loading_one_image(image_paths, augmentation),
         "by_number_of_workers": results,
+        "open_file_limit": open_file_limit,
         "environment": collect_environment(),
     }
 
@@ -289,6 +291,7 @@ def main():
     parser.add_argument("--mode", required=True, choices=["gpu", "data", "project"])
     parser.add_argument("--output", required=True, help="where to write the result as JSON (outside the repo)")
     parser.add_argument("--config", help="a pretraining config (modes gpu and data)")
+    parser.add_argument("--manifest-sha256", help="mode data: the manifest's SHA-256, as printed in the manifest report")
     parser.add_argument("--steps", type=int, help="mode gpu: number of training steps to time")
     parser.add_argument("--images-per-epoch", type=int, help="mode gpu: number of images to assume for the projection")
     parser.add_argument("--workers", type=int, nargs="+", help="mode data: the numbers of workers to try")
@@ -303,9 +306,11 @@ def main():
             parser.error("mode gpu needs --config, --steps and --images-per-epoch")
         result = measure_gpu_step(load_training_config(command_line.config), command_line.steps, command_line.images_per_epoch)
     elif command_line.mode == "data":
-        if command_line.config is None or command_line.workers is None or command_line.rounds is None:
-            parser.error("mode data needs --config, --workers and --rounds")
-        result = measure_data_loading(load_training_config(command_line.config), command_line.workers, command_line.rounds)
+        if command_line.config is None or command_line.manifest_sha256 is None or command_line.workers is None or command_line.rounds is None:
+            parser.error("mode data needs --config, --manifest-sha256, --workers and --rounds")
+        result = measure_data_loading(
+            load_training_config(command_line.config), command_line.manifest_sha256, command_line.workers, command_line.rounds
+        )
     else:
         if command_line.gpu_result is None or command_line.data_result is None or command_line.planned_epochs is None:
             parser.error("mode project needs --gpu-result, --data-result and --planned-epochs")

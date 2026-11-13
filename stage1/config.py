@@ -14,11 +14,16 @@ The file has two parts:
   "dino"  the DINO settings, under the SAME NAMES the fork's arguments had, so the
           file can be compared key by key with a 2024 `training_args` record
           (tests/test_config.py does exactly that).
+
+Two things are deliberately NOT in the file. They are given on the command line
+when a run is started, and written into the run's records:
+
+  the manifest's SHA-256   known only once the manifest has been built;
+  the number of workers    a speed setting, chosen for the machine the run is on.
 """
 
 import copy
 import json
-import re
 import types
 
 from common.backbones import KNOWN_ARCHITECTURES
@@ -28,7 +33,6 @@ RUN_KEYS = [
     "architecture",
     "starting_weights",
     "manifest_csv",
-    "manifest_sha256",
     "split_csv",
     "partitions_whose_women_are_excluded",
     "output_folder",
@@ -59,7 +63,6 @@ DINO_KEYS = [
     "local_crops_number",
     "local_crops_scale",
     "seed",
-    "num_workers",
 ]
 
 # The only starting weights the redo allows (audit finding T5).
@@ -94,8 +97,6 @@ def load_training_config(config_path):
         raise ValueError(f"architecture must be one of {KNOWN_ARCHITECTURES}, not {run_settings['architecture']!r}")
     if run_settings["starting_weights"] != STARTING_WEIGHTS_SUPERVISED_IMAGENET:
         raise ValueError(f"starting_weights must be {STARTING_WEIGHTS_SUPERVISED_IMAGENET!r}")
-    if re.fullmatch(r"[0-9a-f]{64}", str(run_settings["manifest_sha256"])) is None:
-        raise ValueError("manifest_sha256 is not a SHA-256 hash; it is set from the manifest report after gate G3")
     if run_settings["maximum_number_of_images"] is not None and run_settings["maximum_number_of_images"] < 1:
         raise ValueError("maximum_number_of_images must be null (use every image) or a positive number")
     if run_settings["checkpoint_every_epochs"] < 1:
@@ -110,14 +111,16 @@ def load_training_config(config_path):
     return config
 
 
-def make_fork_style_arguments(config):
+def make_fork_style_arguments(config, num_workers):
     """Return the DINO settings as an object with attributes, which is what the fork's code expects.
 
     Why: the lines copied from the fork read their settings as `args.lr`,
     `args.epochs` and so on. Giving them an object with those same names lets the
-    copied lines stay word for word.
+    copied lines stay word for word. `num_workers` (the number of data-loading
+    processes) comes from the command line, not from the config file.
     """
     arguments = types.SimpleNamespace(**copy.deepcopy(config["dino"]))
+    arguments.num_workers = num_workers
     arguments.dist_url = DISTRIBUTED_URL
     return arguments
 

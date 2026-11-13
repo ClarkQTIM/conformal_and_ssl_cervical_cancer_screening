@@ -4,7 +4,6 @@
     "architecture": "densenet121",
     "starting_weights": "supervised_imagenet",
     "manifest_csv": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage1/manifest/manifest.csv",
-    "manifest_sha256": "SET AFTER GATE G3 FROM THE MANIFEST REPORT",
     "split_csv": "/scratch90/chris_/ssl_conformal_pave/csvs/SEED_three_class_ground_truths.csv",
     "partitions_whose_women_are_excluded": [
       "test",
@@ -42,7 +41,6 @@
       0.05,
       0.14
     ],
-    "seed": 0,
-    "num_workers": 10
+    "seed": 0
   }
 }

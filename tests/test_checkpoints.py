@@ -19,7 +19,7 @@ from stage1.checkpoints import (
 
 EXAMPLE_CONFIG = {
     "run": {"run_name": "example", "architecture": "resnet50", "maximum_number_of_images": None},
-    "dino": {"epochs": 100, "lr": 0.03, "num_workers": 10},
+    "dino": {"epochs": 100, "lr": 0.03},
 }
 
 
@@ -116,16 +116,6 @@ def test_resume_is_refused_when_a_setting_differs(tmp_path):
     with pytest.raises(ValueError) as error:
         load_checkpoint_for_resume(str(checkpoint_path), changed_config, student, teacher, optimizer, None, dino_loss)
     assert "dino.lr" in str(error.value)
-
-
-def test_resume_allows_a_different_number_of_workers(tmp_path):
-    checkpoint_path = tmp_path / "checkpoint.pth"
-    write_example_checkpoint(checkpoint_path, completed_epochs=3)
-    student, teacher, optimizer, dino_loss = make_training_objects(seed=1)
-
-    changed_config = copy.deepcopy(EXAMPLE_CONFIG)
-    changed_config["dino"]["num_workers"] = 48
-    assert load_checkpoint_for_resume(str(checkpoint_path), changed_config, student, teacher, optimizer, None, dino_loss) == 3
 
 
 def test_resume_is_strict_about_missing_tensors(tmp_path):

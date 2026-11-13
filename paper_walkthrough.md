@@ -49,6 +49,8 @@
 | 2026-11-12 | DINO crop sizes stay at 224 and 96; all six fine-tuning arms use 256. | Chris, on the assistant's recommendation | chat; `G1_DESIGN.md` §7 |
 | 2026-11-12 | Official DINO's line is restored in `MultiCropWrapper.forward` in place of the fork's bare `except:`. | Chris, on the assistant's recommendation | chat; `DIFF_VS_FORK.md` C1 |
 | 2026-11-12 | Gate G1 passed. | Chris | chat |
+| 2026-11-12 | Chris asked to launch the runs before the file-by-file review (G2) is finished, because of the time the runs take, and to finish the review while they train. Conditions proposed by the assistant: the server tests, the manifest check and the smoke run come first; no pretraining output is used downstream until the review is complete; a review finding that affects training restarts the affected runs. | Chris (request); conditions awaiting his confirmation | chat |
+| 2026-11-12 | The manifest's SHA-256 and the number of data-loading workers are given on the command line at launch and recorded in each run's `run_starts.jsonl`, so that no new commit is needed between building the manifest and launching. | assistant | repo, part 3 |
 
 ## 3. Stage 1 methods, as planned
 
@@ -179,7 +181,8 @@ What follows: for the nine folders without prefixes, independence from the SEED 
 ## 5. Open items
 
 - Chris: review the code (gate G2), then run the tests and the manifest builder on the server (gate G3).
-- After G3: put the manifest's SHA-256 into `configs/stage1_*.json` (new bundle). After the speed measurement: set `num_workers` and decide which GPU each run uses.
+- After the speed measurement: choose `--num-workers` and decide which GPU each run uses.
+- Finish the file-by-file review (G2). Reviewed so far with Chris, with each file's tests passing on the server: `DIFF_VS_FORK.md` and `dino_core/`, `common/intensity.py`, `stage1/woman_id.py`, `stage1/image_files.py`, `stage1/check_manifest.py`. Still to review: `stage1/build_manifest.py` (section 1 of 3 shown), `stage1/pretrain_dataset.py`, `common/backbones.py`, `common/run_records.py`, and all of parts 2 and 3.
 - How pool images without a prefix are handled. 1,172 of the split images carry no prefix (17,013 − 15,841, computed here by hand, to be replaced by the manifest step's count). For a pool image whose woman cannot be established, "zero overlap by woman" cannot be checked, so the manifest report must count such images by folder and Chris must say whether each folder can contain SEED women.
 - Confirm the output folder.
 - Compare weight decay and crop scales in §3.5 and §3.3 with the paper's Section 4.4.
@@ -190,10 +193,11 @@ What follows: for the nine folders without prefixes, independence from the SEED 
 | Item | Status |
 |---|---|
 | Manifest counts, by source collection, before and after each exclusion | *pending* (G3) |
-| Unit-test results, assistant's workspace (the server's library versions; no GPU, no downloads) | 79 passed; 3 not run because they download ImageNet weights. Source: `pytest -m "not needs_internet"`, parts 1 and 2 of the code, 2026-11-12. |
+| Unit-test results, assistant's workspace (the server's library versions; no GPU, no downloads) | 79 passed; 3 not run because they download ImageNet weights. Source: `pytest -m "not needs_internet"`, parts 1 to 3 of the code, 2026-11-12. |
 | Learning-rate schedule against the 2024 logs | With the redo's settings, the fork's scheduler reproduces the mean learning rate and weight decay logged for every logged epoch of the three 2024 runs (relative tolerance 1e-9). Source: `tests/test_schedules_match_2024_logs.py`. |
 | Dry run of the training script on a CPU, assistant's workspace | With GPU-only calls replaced by stand-ins and 24 made-up images: a first start stopped after one epoch, a resume, all records written, and the checkpoint read back with `weights_only=True`. It found one defect, since fixed: the fork's loop leaves numpy numbers in the optimizer's settings, which safe loading refuses. This run proves nothing about speed or results. |
-| Unit-test results, server | *pending* (G3) |
+| Unit-test results, server, part 1, run file by file during the review | `test_dino_core_matches_fork.py` 8 passed; `test_intensity.py` 9 passed; `test_woman_id.py` 10 passed; two opener tests of `test_pretrain_dataset.py` passed; the no-test-woman test of `test_build_manifest.py` passed. Source: pytest output pasted by Chris, 2026-11-12. |
+| Unit-test results, server, whole suite | *pending* |
 | Smoke-run records | *pending* (G4) |
 | Speed measurements and projected run times | *pending* (G4) |
 | Run records of the three 100-epoch runs | *pending* |

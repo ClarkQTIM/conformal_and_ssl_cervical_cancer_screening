@@ -33,11 +33,6 @@ from stage1.config import list_config_differences
 
 LATEST_CHECKPOINT_NAME = "checkpoint.pth"
 
-# On resume every setting must equal the original run's, except these.
-# The number of data-loading workers changes how fast images arrive, not which
-# images or settings are used, and it may have to change if the run moves machine.
-SETTINGS_THAT_MAY_CHANGE_ON_RESUME = ["dino.num_workers"]
-
 
 def numbered_checkpoint_name(completed_epochs):
     """File name of the numbered checkpoint written after `completed_epochs` epochs."""
@@ -99,12 +94,13 @@ def load_checkpoint_for_resume(checkpoint_path, config, student, teacher, optimi
     """Load a checkpoint into the networks and optimizer, strictly, and return the number of completed epochs.
 
     Stops if the checkpoint was written under different settings from the current
-    config (apart from SETTINGS_THAT_MAY_CHANGE_ON_RESUME), or if any tensor is
-    missing or unexpected. Nothing is loaded partially.
+    config, or if any tensor is missing or unexpected. Nothing is loaded partially.
+    (The number of data-loading workers is not part of the config, so a run may be
+    resumed with a different number, for example on another machine.)
     """
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
 
-    differences = list_config_differences(checkpoint["config"], config, SETTINGS_THAT_MAY_CHANGE_ON_RESUME)
+    differences = list_config_differences(checkpoint["config"], config, [])
     if len(differences) > 0:
         raise ValueError(f"cannot resume: these settings differ from the run that wrote the checkpoint: {differences}")
 

@@ -43,8 +43,13 @@ What a run writes into its output folder
 
 How to run it (on the server; see launch/)
 ------------------------------------------
-    launch/with_gpu.sh <GPU index> <port> python stage1/pretrain_dino.py --config configs/stage1_resnet50.json
-    launch/with_gpu.sh <GPU index> <port> python stage1/pretrain_dino.py --config configs/stage1_resnet50.json --resume
+    launch/with_gpu.sh <GPU index> <port> python stage1/pretrain_dino.py --config configs/stage1_resnet50.json \\
+        --manifest-sha256 <hash from the manifest report> --num-workers <number>
+    ... the same command with --resume at the end continues a run that stopped.
+
+The manifest's SHA-256 and the number of data-loading workers are given on the
+command line: the first is known only once the manifest exists, the second is a
+speed setting for the machine at hand. Both are written into run_starts.jsonl.
 
 It prints losses and timings only. It never prints an image path.
 """
@@ -74,7 +79,11 @@ from dino import DINOLoss, train_one_epoch  # dino_core/dino.py, from the fork
 from vision_transformer import DINOHead  # dino_core/vision_transformer.py, from the fork
 
 from common.backbones import build_backbone, first_row_of_first_convolution_kernel
-from common.environment_record import collect_environment, pip_freeze_text
+from common.environment_record import (
+    collect_environment,
+    pip_freeze_text,
+    raise_open_file_limit_to_maximum,
+)
 from common.run_records import (
     current_git_commit_of_clean_repo,
     sha256_of_file,
@@ -140,8 +149,12 @@ def prepare_run_folder(output_folder, resume):
         )
 
 
-def load_and_check_manifest(run_settings):
+def load_and_check_manifest(run_settings, expected_manifest_sha256):
     """Read the manifest, and stop unless it is the expected file and holds no excluded woman.
+
+    `expected_manifest_sha256` is the hash printed in the manifest report. It is
+    given on the command line, so the person starting the run states which
+    manifest they mean, and the file on disk has to be that one.
 
     Returns the list of image paths to train on and a record for the run folder.
     If `maximum_number_of_images` is set (smoke and speed tests only), the first
@@ -149,9 +162,9 @@ def load_and_check_manifest(run_settings):
     """
     manifest_csv = run_settings["manifest_csv"]
     actual_sha256 = sha256_of_file(manifest_csv)
-    if actual_sha256 != run_settings["manifest_sha256"]:
+    if actual_sha256 != expected_manifest_sha256:
         raise ValueError(
-            f"the manifest's SHA-256 is {actual_sha256}, but the config expects {run_settings['manifest_sha256']}"
+            f"the manifest's SHA-256 is {actual_sha256}, but --manifest-sha256 says {expected_manifest_sha256}"
         )
 
     overlap_check = check_manifest_file(
@@ -359,6 +372,8 @@ def record_numbered_checkpoint(output_folder, completed_epochs):
 def main():
     parser = argparse.ArgumentParser(description="DINOv1 pretraining on the manifest images.")
     parser.add_argument("--config", required=True, help="path to a config file, for example configs/stage1_resnet50.json")
+    parser.add_argument("--manifest-sha256", required=True, help="the manifest's SHA-256, as printed in the manifest report")
+    parser.add_argument("--num-workers", required=True, type=int, help="number of data-loading processes (2024 used 10)")
     parser.add_argument("--resume", action="store_true", help="continue from checkpoint.pth in the run's output folder")
     parser.add_argument("--stop-after-epoch", type=int, default=None,
                         help="for testing resume only: stop cleanly once this many epochs are completed")
@@ -371,16 +386,17 @@ def main():
     check_launch_environment()
     git_commit = current_git_commit_of_clean_repo(REPO_ROOT)
     prepare_run_folder(output_folder, command_line.resume)
+    open_file_limit = raise_open_file_limit_to_maximum()
 
     # The fork's code reads its settings as `args.<name>`.
-    args = make_fork_style_arguments(config)
+    args = make_fork_style_arguments(config, command_line.num_workers)
 
     # fork lines 260-264 (without the git print, which run_starts.jsonl replaces)
     utils.init_distributed_mode(args)
     utils.fix_random_seeds(args.seed)
     cudnn.benchmark = True
 
-    image_paths, manifest_record = load_and_check_manifest(run_settings)
+    image_paths, manifest_record = load_and_check_manifest(run_settings, command_line.manifest_sha256)
     data_loader, augmentation = build_data_loader(args, image_paths)
     student, teacher, teacher_without_ddp, starting_weights_record = build_student_and_teacher(args, run_settings["architecture"])
     dino_loss, optimizer, fp16_scaler, lr_schedule, wd_schedule, momentum_schedule = build_loss_optimizer_and_schedules(
@@ -389,6 +405,11 @@ def main():
 
     latest_checkpoint_path = os.path.join(output_folder, LATEST_CHECKPOINT_NAME)
     if command_line.resume:
+        # A resumed run must use the very manifest it started with.
+        with open(os.path.join(output_folder, "manifest_used.json")) as record_file:
+            manifest_record_of_the_first_start = json.load(record_file)
+        if manifest_record_of_the_first_start["manifest_sha256"] != manifest_record["manifest_sha256"]:
+            raise ValueError("cannot resume: the manifest is not the one this run started with")
         start_epoch = load_checkpoint_for_resume(
             latest_checkpoint_path, config, student, teacher, optimizer, fp16_scaler, dino_loss
         )
@@ -404,6 +425,7 @@ def main():
         "epochs_already_completed": start_epoch,
         "stop_after_epoch": command_line.stop_after_epoch,
         "num_workers": args.num_workers,
+        "open_file_limit": open_file_limit,
         "manifest_sha256": manifest_record["manifest_sha256"],
         "environment": collect_environment(),
     })

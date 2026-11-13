@@ -12,6 +12,7 @@ manifest builder (which uses `run_records.py`) does not need torch.
 """
 
 import os
+import resource
 import socket
 import subprocess
 import sys
@@ -66,3 +67,24 @@ def pip_freeze_text():
         capture_output=True, text=True, check=True,
     )
     return completed.stdout
+
+
+def raise_open_file_limit_to_maximum():
+    """Raise this process's limit on open files as far as the system allows, and report it.
+
+    Why: data-loading workers hand each finished batch to the training process
+    through open file handles, about a dozen per waiting batch. With the 10
+    workers of 2024 that stays far below the usual limit of 1024. With several
+    dozen workers it does not, and the run would stop with "Too many open files".
+    The system's own upper bound (the "hard" limit) is not changed.
+
+    Returns the limit before and after, for the run records.
+    """
+    soft_limit_before, hard_limit = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (hard_limit, hard_limit))
+    soft_limit_after, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    return {
+        "open_file_limit_before": soft_limit_before,
+        "open_file_limit_now": soft_limit_after,
+        "open_file_limit_allowed_by_the_system": hard_limit,
+    }

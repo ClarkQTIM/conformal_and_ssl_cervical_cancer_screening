@@ -100,7 +100,7 @@
 | 295–304 | choice between an image folder and a CSV | the manifest (`stage1/build_manifest.py`) | T3, T12: one checked list of images |
 | 317–433 | backbone construction, eight branches chosen by name | `common/backbones.py`, three explicit functions | T5: ResNet50 now starts from supervised ImageNet weights; ViT, XCiT and HuggingFace branches are not used by this study |
 | 591–661 | `save_views`, `save_single_image_views` | nothing | see C2 |
-| 158–256 | argument parser with default values | `stage1/config.py`, `configs/stage1_*.json` | every setting is a named field with no default; `tests/test_config.py` compares the values with the 2024 `training_args` |
+| 158–256 | argument parser with default values | `stage1/config.py`, `configs/stage1_*.json` | every setting is a named field with no default; `tests/test_config.py` compares the values with the 2024 `training_args`. Two things are required on the command line and recorded in `run_starts.jsonl`: the manifest's SHA-256, and `num_workers` (10 in 2024), which is a speed setting |
 | 259–264 | start of `train_dino` | `main` in `stage1/pretrain_dino.py` | `init_distributed_mode`, `fix_random_seeds` and `cudnn.benchmark = True` are kept; the print of the git state is replaced by the clean-repo check and `run_starts.jsonl` |
 | 266–269, 555–566 | loss-based stopping rule | nothing | T4: a fixed number of epochs |
 | 272–293 | building the transform and saving its text | `build_dino_augmentation`, `describe_dino_augmentation`, `effective_transforms.json` | the record now also holds the blur settings, which the printed text hides |
@@ -117,6 +117,8 @@
 - Files are written under a temporary name and then renamed, so a crash cannot leave half a checkpoint.
 
 **Fork lines that the training script contains word for word** (checked by a test): 306–315 (sampler and data loader), 443–472 (wrapping student and teacher), 487–494 (the loss), 497 and 501 (parameter groups and SGD), 504–507 (mixed-precision scaler), 510–524 (the three schedules), 548 (epoch for the sampler). The call of `train_one_epoch` (551–553) is the fork's without its last argument, `args.output_dir`, which only served the view saving.
+
+**Open-file limit.** A run raises its own limit on open files to the system's maximum and records it. Data-loading workers pass finished batches through open file handles; the 10 workers of 2024 stayed under the usual limit of 1024, and several dozen workers would not.
 
 **Resuming, compared with an uninterrupted run.** The order of images in each epoch is the same, because the sampler is seeded by the epoch number. The random crops are not the ones an uninterrupted run would have drawn, because random-number states are not saved. That is also how the fork behaves.
 
