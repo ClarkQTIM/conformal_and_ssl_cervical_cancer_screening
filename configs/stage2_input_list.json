@@ -1,0 +1,5 @@
+{
+  "image_root_folder": "/scratch90/chris_/pave_consortium_projects/data/master_images",
+  "number_of_classes": 3,
+  "output_folder": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage2/input_list"
+}

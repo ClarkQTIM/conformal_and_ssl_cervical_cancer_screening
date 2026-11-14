@@ -1,0 +1,5 @@
+{
+    "best_val_metric": "custom_cervix",
+    "best_val_metric_value": 0.8313408713172172,
+    "epoch_at_best_metric": 32
+}

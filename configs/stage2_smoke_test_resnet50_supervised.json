@@ -1,0 +1,24 @@
+{
+  "run": {
+    "architecture": "resnet50",
+    "arm": "supervised",
+    "input_list_csv": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage2/input_list/input_list.csv",
+    "dino_checkpoint": null,
+    "dino_checkpoint_completed_epochs": null,
+    "runs_folder": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage2/smoke_tests",
+    "maximum_number_of_images_per_class": 16
+  },
+  "recipe": {
+    "model_type": "classification",
+    "loss": "qwk",
+    "batch_size": 8,
+    "lr": 1e-05,
+    "n_epochs": 2,
+    "val_metric": "custom_cervix",
+    "dropout_rate": 0.1,
+    "is_weighted_loss": false,
+    "is_weighted_sampling": false,
+    "n_class": 3,
+    "early_stopping_patience": 20
+  }
+}
