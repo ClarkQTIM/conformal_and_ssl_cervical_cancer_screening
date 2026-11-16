@@ -93,6 +93,38 @@ def made_up_environment(host="server_a", gpu_name="Made-up GPU 80GB", torch_vers
     }
 
 
+def made_up_transforms(run_name):
+    """An augmentation record shaped like a real effective_transforms.json.
+
+    A real one holds the printed form of each chain of transforms, and the
+    fork's blur and solarization steps print with the memory address of the
+    object. Two processes never share those addresses, so here they are made
+    to depend on the run's name: two made-up runs differ in them, as real runs do.
+    """
+    first_address = 0x7F0000000000 + 16 * sum(run_name.encode("utf-8"))
+
+    def printed_chain(crop_size, addresses, names):
+        steps = "".join(f"    <utils.{name} object at {hex(address)}>\n" for name, address in zip(names, addresses))
+        return f"Compose(\n    RandomResizedCrop(size=({crop_size}, {crop_size}))\n{steps})"
+
+    return {
+        "global_transfo1": {
+            "text": printed_chain(224, [first_address], ["GaussianBlur"]),
+            "gaussian_blur_settings": [{"probability": 1.0, "radius_min": 0.1, "radius_max": 2.0}],
+        },
+        "global_transfo2": {
+            "text": printed_chain(224, [first_address + 16, first_address + 32], ["GaussianBlur", "Solarization"]),
+            "gaussian_blur_settings": [{"probability": 0.1, "radius_min": 0.1, "radius_max": 2.0}],
+        },
+        "local_transfo": {
+            "text": printed_chain(96, [first_address + 48], ["GaussianBlur"]),
+            "gaussian_blur_settings": [{"probability": 0.5, "radius_min": 0.1, "radius_max": 2.0}],
+        },
+        "local_crops_number": 8,
+        "intensity_step_before_the_crops": "stretch_image_to_full_8bit_range (common/intensity.py)",
+    }
+
+
 def made_up_start(resumed, epochs_already_completed, started_at_utc, environment=None):
     """One line of run_starts.jsonl."""
     if environment is None:
@@ -172,7 +204,7 @@ def made_up_records(number_of_logged_epochs=6, architecture="resnet50", run_name
             "images_used_by_this_run": MADE_UP_IMAGES,
             "check_for_women_of_excluded_partitions": {"women_of_excluded_partitions_found": 0},
         },
-        "transforms": {"local_crops_number": 8, "intensity_step_before_the_crops": "made up"},
+        "transforms": made_up_transforms(run_name),
         "starting_weights": {"architecture": architecture, "source": "supervised_imagenet"},
         "epochs": made_up_epoch_lines(config, MADE_UP_IMAGES, number_of_logged_epochs),
         "starts": [made_up_start(resumed=False, epochs_already_completed=0, started_at_utc="2026-01-02T00:00:00+00:00")],

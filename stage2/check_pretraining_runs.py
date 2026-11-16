@@ -62,7 +62,9 @@ With --read-checkpoint-files (slow: it reads every checkpoint file):
 
 When several run folders are given, the runs are also compared with each other:
 the same commit, the same manifest, the same library versions, the same DINO
-settings, the same augmentation. These are the runs the paper sets side by side.
+settings, the same augmentation (effective_transforms.json, leaving out the
+memory addresses that the printed form of two transform steps contains). These
+are the runs the paper sets side by side.
 
 The loss: shown, not checked
 ----------------------------
@@ -82,8 +84,11 @@ useful for the task. Whether it is useful is what fine-tuning measures.
 Next to each epoch's loss stands the loss the 2024 run of the same
 architecture logged after the same epoch, for as many epochs as its log has
 (provenance/dino_runs_2024/; those runs were stopped during the epoch after
-their last logged one, finding T4). The settings are the same; the list of
-images is not, so the numbers are expected to be close, not equal.
+their last logged one, finding T4). The settings are the same and the list of
+images is nearly the same, so for DenseNet121 and EfficientNetV2-S the numbers
+are expected to be close, not equal. For ResNet50 they are not expected to be
+close: the 2024 run started from DINO-ImageNet weights, and the redo starts
+every architecture from supervised ImageNet weights (finding T5).
 
 Epochs are counted from 1 in everything this script prints ("after epoch 100"),
 as in the checkpoint names. In log.txt they are counted from 0.
@@ -104,6 +109,7 @@ import datetime
 import json
 import math
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -537,6 +543,26 @@ def check_checkpoint_files(run_folder, records):
     return checks
 
 
+def without_memory_addresses(record):
+    """Return a copy of a record in which every memory address inside a text is replaced by the word ADDRESS.
+
+    Why: effective_transforms.json holds the printed form of each chain of
+    transforms, and two of the fork's steps print as, for example,
+    '<utils.GaussianBlur object at 0x7f3a5c1d2b50>'. That number is where the
+    object happened to sit in the memory of one process. It differs between any
+    two processes and says nothing about the augmentation. (The first run of
+    this script on real run folders, on 2026-11-16, reported three identical
+    augmentations as different for this reason.)
+    """
+    if isinstance(record, dict):
+        return {key: without_memory_addresses(value) for key, value in record.items()}
+    if isinstance(record, list):
+        return [without_memory_addresses(value) for value in record]
+    if isinstance(record, str):
+        return re.sub(r"0x[0-9a-fA-F]+", "ADDRESS", record)
+    return record
+
+
 def compare_runs_with_each_other(all_records):
     """Check what must be the same for runs that the paper sets side by side.
 
@@ -562,10 +588,14 @@ def compare_runs_with_each_other(all_records):
         f"{len(settings_of_first_run)} settings compared; runs that differ from {all_records[0][0]}: {runs_with_other_settings}",
     ))
 
-    transforms_of_first_run = all_records[0][1]["transforms"]
-    runs_with_other_transforms = [name for name, records in all_records if records["transforms"] != transforms_of_first_run]
-    checks.append(make_check("every run used the same augmentation", len(runs_with_other_transforms) == 0,
-                             f"effective_transforms.json compared; runs that differ from {all_records[0][0]}: {runs_with_other_transforms}"))
+    transforms_of_first_run = without_memory_addresses(all_records[0][1]["transforms"])
+    runs_with_other_transforms = [name for name, records in all_records
+                                  if without_memory_addresses(records["transforms"]) != transforms_of_first_run]
+    checks.append(make_check(
+        "every run used the same augmentation", len(runs_with_other_transforms) == 0,
+        f"effective_transforms.json compared, memory addresses left out; "
+        f"runs that differ from {all_records[0][0]}: {runs_with_other_transforms}",
+    ))
     return checks
 
 
@@ -765,6 +795,16 @@ def format_overview(run_reports):
     return lines
 
 
+def format_loss_after_every_epoch(rows):
+    """The loss after every logged epoch, ten epochs to a line, so that the whole curve can be read off."""
+    lines = ["  the loss after every epoch, ten epochs to a line:"]
+    for first_position in range(0, len(rows), 10):
+        rows_of_this_line = rows[first_position:first_position + 10]
+        epochs_of_this_line = f"{rows_of_this_line[0]['after_epoch']:>3} to {rows_of_this_line[-1]['after_epoch']:<3}"
+        lines.append(f"    {epochs_of_this_line}  " + " ".join(f"{row['loss']:6.3f}" for row in rows_of_this_line))
+    return lines
+
+
 def format_one_run(run_report):
     lines = [
         "=" * 100,
@@ -805,6 +845,7 @@ def format_one_run(run_report):
             lines.append(f"  {row['after_epoch']:>11}  {row['loss']:>8.3f}  {row['learning_rate']:>13.6f}  {row['weight_decay']:>12.6f}  "
                          f"{row['minutes']:>8.1f}  {text_of_2024:>21}")
 
+    lines.extend(format_loss_after_every_epoch(run_report["epochs"]))
     loss_summary = run_report["loss"]
     lines.append(f"  lowest: {loss_summary['lowest']:.3f}, after epoch {loss_summary['lowest_was_after_epoch']}; "
                  f"after the last logged epoch: {loss_summary['after_last_logged_epoch']:.3f}")
@@ -834,6 +875,8 @@ def format_report(report):
         "CHECK OF PRETRAINING RUNS, from the records each run wrote",
         f"written at (UTC): {report['written_at_utc']}   git commit of this script: {report['git_commit']}",
         f"checkpoint files were read: {'yes' if report['checkpoint_files_were_read'] else 'no (records only)'}",
+        "The '2024 log' columns: same settings, nearly the same images. The 2024 ResNet50 run started from other weights",
+        "(DINO-ImageNet, finding T5), so only the DenseNet121 and EfficientNetV2-S columns are expected to be close.",
         "",
     ]
     lines.extend(format_overview(report["runs"]))

@@ -41,7 +41,9 @@ from stage2.check_pretraining_runs import (
     read_run_records,
     schedule_means_of_each_epoch,
     split_long_text,
+    without_memory_addresses,
 )
+from stage1.pretrain_dataset import build_dino_augmentation, describe_dino_augmentation
 
 PEAK_LEARNING_RATE = 0.03 * 4 / 256  # 0.00046875
 
@@ -463,6 +465,9 @@ def test_runs_that_agree_are_reported_as_ready_on_record(tmp_path):
     report = build_report(two_made_up_runs(tmp_path), read_checkpoint_files=True, git_commit="made-up commit")
 
     assert [check["passed"] for check in report["runs_compared_with_each_other"]] == [True] * 5
+    # As with real runs, the two augmentation records are not equal as written: they hold different memory addresses.
+    records_as_written = [read_run_records(run_folder)["transforms"] for run_folder in (tmp_path / "first", tmp_path / "second")]
+    assert records_as_written[0] != records_as_written[1]
     assert report["number_of_runs_finished"] == 2
     assert report["number_of_checks"] == 14 + 14 + 5
     assert report["number_of_checks_passed"] == 33
@@ -475,6 +480,10 @@ def test_runs_that_agree_are_reported_as_ready_on_record(tmp_path):
     assert "RESULT: 2 of 2 runs finished; 33 of 33 checks ok." in text
     assert "Every run is finished and every check passed." in text
     assert "PROBLEM" not in text
+    assert "effective_transforms.json compared, memory addresses left out" in text
+    assert "The '2024 log' columns: same settings, nearly the same images." in text
+    # the whole curve of the made-up run, ten epochs to a line
+    assert "      1 to 6    11.000  8.000  5.000  4.000  4.500  3.000" in text
     assert "the 2024 log of this architecture has 15 epochs, the last at 3.356" in text
     assert "the 2024 log of this architecture has 10 epochs, the last at 3.830" in text
     # started 00:00:00, finished 00:10:00: a sixth of an hour on the clock, printed with one decimal
@@ -489,6 +498,11 @@ def test_runs_that_agree_are_reported_as_ready_on_record(tmp_path):
      lambda records: records["starts"][0].update(environment=made_up_environment(torch_version="2.7.1+cu126"))),
     ("every run used the same DINO settings", lambda records: records["config"]["dino"].update(momentum_teacher=0.99)),
     ("every run used the same augmentation", lambda records: records["transforms"].update(local_crops_number=6)),
+    ("every run used the same augmentation",
+     lambda records: records["transforms"]["global_transfo2"]["gaussian_blur_settings"][0].update(probability=0.5)),
+    ("every run used the same augmentation",
+     lambda records: records["transforms"]["local_transfo"].update(
+         text=records["transforms"]["local_transfo"]["text"].replace("size=(96, 96)", "size=(128, 128)"))),
 ])
 def test_a_difference_between_runs_is_found(tmp_path, name_of_check, change):
     report = build_report(two_made_up_runs(tmp_path, change), read_checkpoint_files=False, git_commit="made-up commit")
@@ -579,3 +593,35 @@ def test_a_long_finding_is_printed_one_part_per_line():
     assert split_long_text("short; text") == ["short; text"]
     long_text = "a" * 60 + "; " + "b" * 60 + " | " + "c" * 60
     assert split_long_text(long_text) == ["a" * 60, "b" * 60, "c" * 60]
+
+
+def test_memory_addresses_are_left_out_of_a_record_and_nothing_else_is():
+    record = {
+        "text": "Compose(\n    <utils.GaussianBlur object at 0x7f3a5c1d2b50>\n    <utils.Solarization object at 0x7F3A5C1D2C10>\n)",
+        "gaussian_blur_settings": [{"probability": 0.1, "radius_min": 0.1}],
+        "local_crops_number": 8,
+        "list_of_texts": ["at 0xabc", "no address here"],
+    }
+    assert without_memory_addresses(record) == {
+        "text": "Compose(\n    <utils.GaussianBlur object at ADDRESS>\n    <utils.Solarization object at ADDRESS>\n)",
+        "gaussian_blur_settings": [{"probability": 0.1, "radius_min": 0.1}],
+        "local_crops_number": 8,
+        "list_of_texts": ["at ADDRESS", "no address here"],
+    }
+    # the record that was passed in is left as it was
+    assert "0x7f3a5c1d2b50" in record["text"]
+
+
+def test_two_descriptions_of_the_real_augmentation_differ_only_in_memory_addresses():
+    # The real thing, built twice as two runs build it: the same settings give two
+    # records that are not equal as written, and equal once the addresses are left out.
+    first = describe_dino_augmentation(build_dino_augmentation([0.14, 1.0], [0.05, 0.14], 8))
+    second = describe_dino_augmentation(build_dino_augmentation([0.14, 1.0], [0.05, 0.14], 8))
+    assert " object at 0x" in first["global_transfo1"]["text"]
+    assert without_memory_addresses(first) == without_memory_addresses(second)
+
+    # Other settings are still seen as other settings.
+    other_crops = describe_dino_augmentation(build_dino_augmentation([0.25, 1.0], [0.05, 0.25], 8))
+    assert without_memory_addresses(other_crops) != without_memory_addresses(first)
+    fewer_crops = describe_dino_augmentation(build_dino_augmentation([0.14, 1.0], [0.05, 0.14], 6))
+    assert without_memory_addresses(fewer_crops) != without_memory_addresses(first)
