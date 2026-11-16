@@ -1,8 +1,10 @@
 # Stage 2: fine-tuning
 
-**Status: part 5, written 2026-11-13 while the three pretraining runs were in progress.** This part holds everything needed to fine-tune one network: the input list, the networks, the starting weights, the run and its records. Prediction (one plain pass and 50 Monte Carlo passes) comes in the next part.
+**Status: part 5, written 2026-11-13 while the three pretraining runs were in progress.** This part holds everything needed to fine-tune one network: the input list, the networks, the starting weights, the run and its records. Prediction (one plain pass and 50 Monte Carlo passes) comes in a later part.
 
-Nothing in this part changes a file of Stage 1. Every file of part 5 is new, so the code the pretraining runs use is the same before and after it. The top-level `README.md` will be brought up to date once those runs have finished.
+**Part 6, written 2026-11-16,** adds one script, `stage2/check_pretraining_runs.py`, with its tests: the check of the pretraining runs before any of their checkpoints is used (step 2 below).
+
+Nothing in parts 5 and 6 changes a file of Stage 1. Every file of part 5 is new, and part 6 adds two test files and one script and edits only this page, so the code the pretraining runs use is the same before and after. The top-level `README.md` will be brought up to date once those runs have finished.
 
 Read first: `DIFF_VS_GRAY_ZONE.md` (every difference from the 2024 fine-tuning code, with its reason).
 
@@ -11,6 +13,7 @@ Read first: `DIFF_VS_GRAY_ZONE.md` (every difference from the 2024 fine-tuning c
 | File | What it does |
 |---|---|
 | `finetune_core/` | The pieces copied from the 2024 code: loss, selection metric, one training pass, one validation pass, the Monte Carlo passes, and the two dropout constructions. |
+| `stage2/check_pretraining_runs.py` | Checks each pretraining run against its own records, compares the runs with each other, and shows the loss. Reads records only. |
 | `stage2/compare_split_tables.py` | Compares two candidate tables, in counts. Decides nothing. |
 | `stage2/input_table.py` | Reads the table: image, partition, label, box, woman. Stops on anything unexpected. |
 | `stage2/build_input_list.py` | Finds and opens every image once and checks its box. Writes the input list, or no list if a single row has a problem. |
@@ -36,14 +39,14 @@ Read first: `DIFF_VS_GRAY_ZONE.md` (every difference from the 2024 fine-tuning c
 | S2-G3 | unit-test results, the comparison of the tables, the input list's report | the smoke runs |
 | S2-G4 | the smoke runs' records, and that one seed run twice gives the same weights on the GPU | any real run |
 
-Real runs also wait for three things outside this part: the approved analysis plan, the finished Stage 1 code review, and the finished pretraining runs.
+Real runs also wait for three things outside this part: the approved analysis plan, the finished Stage 1 code review, and the finished pretraining runs, checked as in step 2 below.
 
 ## On the server
 
 The pretraining runs record the git commit of the repo they were started from, so that repo stays as it is until they have finished. Stage 2 is looked at in a second copy:
 
 ```bash
-git clone <path to the part 5 bundle file> /scratch90/chris_/ssl_conformal_minimal_reproduction_stage2
+git clone <path to the latest bundle file> /scratch90/chris_/ssl_conformal_minimal_reproduction_stage2
 cd /scratch90/chris_/ssl_conformal_minimal_reproduction_stage2
 git log --oneline | head -2
 git diff --stat ef134e7 HEAD -- stage1 common dino_core launch/with_gpu.sh launch/start_in_background.sh configs/manifest.json configs/stage1_densenet121.json configs/stage1_resnet50.json configs/stage1_efficientnet_v2_s.json
@@ -51,18 +54,38 @@ git diff --stat ef134e7 HEAD -- stage1 common dino_core launch/with_gpu.sh launc
 
 The last command must print nothing: no file that pretraining uses differs from the commit the runs were started from.
 
+If the folder already holds an earlier part, bring it up to date instead of cloning: `git pull <path to the latest bundle file> main`.
+
 ### 1. Run the tests
 
-They use made-up images and names only, and touch no file of the study. Seven of the 279 download ImageNet weights.
+They use made-up images and names only, and touch no file of the study. Seven of the 315 download ImageNet weights.
 
 ```bash
 python -c "import sklearn, matplotlib, pandas; print(sklearn.__version__, matplotlib.__version__, pandas.__version__)"
 python -m pytest -q
 ```
 
-Expected: `279 passed`. The whole-run tests train three small networks for a few steps on the CPU and take about a minute together. If the first line fails for `matplotlib`, two tests are reported as skipped (they compare the image reader with the 2024 reader, which was matplotlib's); say so, and they can be run once it is installed.
+Expected: `315 passed`. The whole-run tests train three small networks for a few steps on the CPU and take about a minute together. If the first line fails for `matplotlib`, two tests are reported as skipped (they compare the image reader with the 2024 reader, which was matplotlib's); say so, and they can be run once it is installed.
 
-### 2. Compare the two tables (decides which table is used)
+### 2. Check the pretraining runs (before any of their checkpoints is used)
+
+```bash
+OUT=/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage1
+python stage2/check_pretraining_runs.py \
+    $OUT/runs/dino_densenet121 $OUT/runs/dino_resnet50 $OUT/runs/dino_efficientnet_v2_s \
+    --read-checkpoint-files --report-folder $OUT/run_checks/<a new folder name>
+```
+
+It reads the records each run wrote and nothing else: no image, no manifest, no table. It changes nothing in a run folder, and nothing it prints is patient-level.
+
+What it prints: one line per run; then for each run, twelve checks of its records against its config (A to L), two checks of its checkpoint files (M and N, only with `--read-checkpoint-files`), every start and resume, and the loss, learning rate, weight decay and minutes of selected epochs next to the 2024 log of the same architecture; last, five checks that the runs agree with each other on commit, manifest, library versions, DINO settings and augmentation. With `--report-folder` the same report is saved, and its `.json` holds every epoch with all digits.
+
+- The checks say whether a run did what its config says, in every epoch and across every restart. They do not say whether the network is good. The loss has no pass mark: it is shown next to its two reference values and a person judges (the top of the script explains them).
+- `--read-checkpoint-files` hashes every numbered checkpoint again and opens the last one. Without it the script takes seconds; with it, as long as reading every checkpoint file takes.
+- It ends with status 0 only if every run is finished and every check passed. A run that is still training shows `finished NO` without a `PROBLEM`.
+- To try it on a small real case first, give it the folder of the Stage 1 smoke run alone.
+
+### 3. Compare the two tables (decides which table is used)
 
 ```bash
 OUT2=/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage2
@@ -74,7 +97,7 @@ python stage2/compare_split_tables.py \
 
 It prints counts only, and saves the same report in the output folder. What to look for: whether both tables have the nine columns fine-tuning needs; whether the images, partitions, labels, women and boxes agree; which values the label column takes; and whether any box value has a fraction or is missing.
 
-### 3. Build the input list
+### 4. Build the input list
 
 ```bash
 NUMPY_MADVISE_HUGEPAGE=0 python stage2/build_input_list.py --config configs/stage2_input_list.json \
@@ -87,7 +110,7 @@ NUMPY_MADVISE_HUGEPAGE=0 python stage2/build_input_list.py --config configs/stag
 - The output folder must be empty.
 - `NUMPY_MADVISE_HUGEPAGE=0` changes speed only: it avoids the slow loading seen at the first pretraining launch. The fine-tuning launch script sets it by itself.
 
-### 4. Smoke runs, and the repeatability check (gate S2-G4)
+### 5. Smoke runs, and the repeatability check (gate S2-G4)
 
 Each smoke run trains for 2 epochs on 16 images per class. The GPU index is the number `nvidia-smi` shows; on a shared server, check which cards are yours first.
 
@@ -108,7 +131,7 @@ Expected last line: `RESULT: the two runs are identical, epoch by epoch.` The sa
 
 If torch reports an operation that has no repeatable version, the run stops and names it. That is the intended behaviour: it is then a finding to deal with, not something to switch off.
 
-### 5. Real runs
+### 6. Real runs
 
 Not before gate S2-G4 and the three conditions above. One run:
 
