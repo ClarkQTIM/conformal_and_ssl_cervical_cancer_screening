@@ -215,16 +215,26 @@ def made_up_records(number_of_logged_epochs=6, architecture="resnet50", run_name
 
 
 def made_up_checkpoint_contents(config, completed_epochs):
-    """A checkpoint with the entries of a real one (stage1/pretrain_dino.py) and tiny tensors."""
-    torch.manual_seed(completed_epochs)
+    """A checkpoint with the entries of a real one (stage1/pretrain_dino.py) and tiny tensors.
+
+    The values can be worked out by hand. After e completed epochs:
+      student backbone weight   every number is 1 + e / 20      (1.1, 1.2, 1.3 after epochs 2, 4, 6)
+      student head weight       every number is 2               (the head stands still)
+      teacher backbone weight   the student's minus 0.05
+      teacher head weight       the student's
+    """
+    backbone_value = 1.0 + completed_epochs / 20
     return {
-        "student": {"module.backbone.weight": torch.randn(3, 2), "module.head.weight": torch.randn(2, 2)},
-        "teacher": {"module.backbone.weight": torch.randn(3, 2), "module.head.weight": torch.randn(2, 2),
-                    "module.backbone.num_batches_tracked": torch.tensor(7)},
+        "student": {"module.backbone.weight": torch.full((3, 2), backbone_value), "module.head.weight": torch.full((2, 2), 2.0)},
+        "teacher": {"module.backbone.weight": torch.full((3, 2), backbone_value - 0.05), "module.head.weight": torch.full((2, 2), 2.0),
+                    "module.backbone.num_batches_tracked": torch.tensor(100 * completed_epochs)},
         "optimizer": {},
         "epoch": completed_epochs,
         "config": copy.deepcopy(config),
         "dino_loss": {"center": torch.zeros(1, 4)},
+        # the entries of torch.cuda.amp.GradScaler().state_dict()
+        "fp16_scaler": {"scale": 32768.0, "growth_factor": 2.0, "backoff_factor": 0.5, "growth_interval": 2000,
+                        "_growth_tracker": 10 * completed_epochs},
     }
 
 

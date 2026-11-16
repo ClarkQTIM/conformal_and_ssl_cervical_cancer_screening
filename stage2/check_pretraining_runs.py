@@ -60,6 +60,32 @@ With --read-checkpoint-files (slow: it reads every checkpoint file):
   N. The last numbered checkpoint holds the epoch number in its name and the
      run's config, and every number in its student and teacher is finite.
 
+Also with --read-checkpoint-files: how far the weights moved (shown, not checked)
+---------------------------------------------------------------------------------
+A run whose weights have stopped moving goes on logging a finite, steady loss,
+so the epoch log cannot show it. The numbered checkpoints can. For each one the
+script prints:
+
+  * how far the student's weights moved since the numbered checkpoint before,
+    as a fraction of their size: the length of the difference divided by the
+    length of the earlier weights, for the backbone and for the head. Batch-norm
+    running statistics are left out, because they change with the images even
+    when no weight is updated.
+  * how far the teacher is from the student, measured the same way. The teacher
+    is a running average of the student, so the two meet when the student
+    stands still.
+  * the scale of the mixed-precision arithmetic (the run's `fp16_scaler`).
+    Every time a step's gradients hold a value that is not finite, that step is
+    skipped and the scale is halved; it is doubled again only after 2000 steps
+    in a row without a skip. If skips keep coming, the scale shrinks until the
+    scaled gradients are too small for half precision to hold, and the weights
+    stop moving although the loss stays finite. The count next to the scale is
+    the number of steps since it last changed.
+
+These numbers were added on 2026-11-16, after the first report on the real runs
+showed one loss curve that fell quickly and then stayed almost level for fifty
+epochs. They have no pass mark.
+
 When several run folders are given, the runs are also compared with each other:
 the same commit, the same manifest, the same library versions, the same DINO
 settings, the same augmentation (effective_transforms.json, leaving out the
@@ -543,6 +569,76 @@ def check_checkpoint_files(run_folder, records):
     return checks
 
 
+# The names PyTorch gives to the running statistics of a batch-norm layer. They
+# are updated by every forward pass in training mode, not by the optimizer.
+BATCH_NORM_STATISTIC_ENDINGS = (".running_mean", ".running_var", ".num_batches_tracked")
+
+
+def is_weight_the_optimizer_moves(tensor_name, tensor):
+    """True for a floating-point tensor that is not a batch-norm running statistic."""
+    return tensor.is_floating_point() and not tensor_name.endswith(BATCH_NORM_STATISTIC_ENDINGS)
+
+
+def relative_distance(tensors, earlier_tensors, beginning_of_names):
+    """Return (length of the difference) / (length of the earlier tensors), over the weights whose names begin as given.
+
+    Both arguments map tensor names to tensors, as a network's state does.
+    Example: every weight was 1.0 and is now 1.1  ->  0.1.
+    """
+    squared_difference = 0.0
+    squared_size = 0.0
+    for tensor_name, earlier_tensor in earlier_tensors.items():
+        if tensor_name.startswith(beginning_of_names) and is_weight_the_optimizer_moves(tensor_name, earlier_tensor):
+            earlier = earlier_tensor.double()
+            now = tensors[tensor_name].double()
+            squared_difference += float(((now - earlier) ** 2).sum())
+            squared_size += float((earlier ** 2).sum())
+    return math.sqrt(squared_difference / squared_size)
+
+
+def describe_numbered_checkpoints(run_folder, records):
+    """Open every numbered checkpoint in turn and describe how far the weights moved. Slow. Returns one row per checkpoint.
+
+    Shown, not checked: see "how far the weights moved" at the top of this file.
+    """
+    rows = []
+    earlier_student = None
+    for checkpoint_name in numbered_checkpoints_that_should_exist(records):
+        checkpoint_path = os.path.join(run_folder, checkpoint_name)
+        if not os.path.isfile(checkpoint_path):
+            continue  # check K has already reported the missing file
+        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+        student = checkpoint["student"]
+        teacher = checkpoint["teacher"]
+
+        if earlier_student is None:
+            backbone_moved = None
+            head_moved = None
+        else:
+            backbone_moved = relative_distance(student, earlier_student, "module.backbone.")
+            head_moved = relative_distance(student, earlier_student, "module.head.")
+
+        if "fp16_scaler" in checkpoint:
+            mixed_precision_scale = checkpoint["fp16_scaler"]["scale"]
+            steps_since_scale_changed = checkpoint["fp16_scaler"]["_growth_tracker"]
+        else:
+            # A run with `use_fp16` false keeps no scaler (stage1/pretrain_dino.py, where the checkpoint is put together).
+            mixed_precision_scale = None
+            steps_since_scale_changed = None
+
+        rows.append({
+            "after_epoch": checkpoint["epoch"],
+            "student_backbone_moved_since_checkpoint_before": backbone_moved,
+            "student_head_moved_since_checkpoint_before": head_moved,
+            "teacher_backbone_differs_from_student": relative_distance(teacher, student, "module.backbone."),
+            "teacher_head_differs_from_student": relative_distance(teacher, student, "module.head."),
+            "mixed_precision_scale": mixed_precision_scale,
+            "steps_since_mixed_precision_scale_changed": steps_since_scale_changed,
+        })
+        earlier_student = student
+    return rows
+
+
 def without_memory_addresses(record):
     """Return a copy of a record in which every memory address inside a text is replaced by the word ADDRESS.
 
@@ -714,6 +810,9 @@ def check_one_run(run_folder, read_checkpoint_files):
     checks.append(finished_check)
     if read_checkpoint_files:
         checks.extend(check_checkpoint_files(run_folder, records))
+        numbered_checkpoints = describe_numbered_checkpoints(run_folder, records)
+    else:
+        numbered_checkpoints = None
 
     losses_of_2024_run = read_losses_of_2024_run(run_settings["architecture"])
     # The table and the summaries need an epoch number and finite values in every line (check C).
@@ -740,6 +839,7 @@ def check_one_run(run_folder, read_checkpoint_files):
         "checks": checks,
         "starts": describe_starts(records),
         "epochs": rows,
+        "numbered_checkpoints": numbered_checkpoints,
         "loss": loss_summary,
         "time": time_summary,
         "epochs_in_2024_log": len(losses_of_2024_run),
@@ -805,6 +905,34 @@ def format_loss_after_every_epoch(rows):
     return lines
 
 
+def text_of_number(value):
+    """A number with four significant digits, or a dash where there is none."""
+    if value is None:
+        return "-"
+    return f"{value:.4g}"
+
+
+def format_numbered_checkpoints(rows):
+    """The table of how far the weights moved between numbered checkpoints."""
+    lines = [
+        "WEIGHTS AT THE NUMBERED CHECKPOINTS (shown, not checked)",
+        "  moved: length of (student now - student at the checkpoint before) / length of the earlier one; 0 means it stood still",
+        "  teacher - student: the same measure between the two networks of one checkpoint",
+        "  scale: of the mixed-precision arithmetic; it is halved at every skipped step and doubled after 2000 steps without one",
+        f"  {'after epoch':>11}  {'backbone moved':>14}  {'head moved':>10}  {'teacher - student, backbone':>27}  {'head':>10}  "
+        f"{'scale':>10}  {'steps since it changed':>22}",
+    ]
+    for row in rows:
+        lines.append(
+            f"  {row['after_epoch']:>11}  {text_of_number(row['student_backbone_moved_since_checkpoint_before']):>14}  "
+            f"{text_of_number(row['student_head_moved_since_checkpoint_before']):>10}  "
+            f"{text_of_number(row['teacher_backbone_differs_from_student']):>27}  "
+            f"{text_of_number(row['teacher_head_differs_from_student']):>10}  "
+            f"{text_of_number(row['mixed_precision_scale']):>10}  {text_of_number(row['steps_since_mixed_precision_scale_changed']):>22}"
+        )
+    return lines
+
+
 def format_one_run(run_report):
     lines = [
         "=" * 100,
@@ -823,6 +951,10 @@ def format_one_run(run_report):
         kind = f"resumed after epoch {start['epochs_already_completed']}" if start["resumed"] else "fresh start"
         lines.append(f"  {position + 1}. {start['started_at_utc']}  {kind}, on {start['host']}, {', '.join(start['gpus'])}, "
                      f"{start['num_workers']} workers, commit {start['git_commit'][:7]}")
+
+    if run_report["numbered_checkpoints"] is not None:
+        lines.append("")
+        lines.extend(format_numbered_checkpoints(run_report["numbered_checkpoints"]))
 
     lines.append("")
     if run_report["loss"] is None:

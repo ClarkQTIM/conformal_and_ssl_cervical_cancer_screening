@@ -625,3 +625,56 @@ def test_two_descriptions_of_the_real_augmentation_differ_only_in_memory_address
     assert without_memory_addresses(other_crops) != without_memory_addresses(first)
     fewer_crops = describe_dino_augmentation(build_dino_augmentation([0.14, 1.0], [0.05, 0.14], 6))
     assert without_memory_addresses(fewer_crops) != without_memory_addresses(first)
+
+
+# --------------------------------------------------------------------------- how far the weights moved
+
+def test_relative_distance_by_hand_and_batch_norm_statistics_are_left_out():
+    from stage2.check_pretraining_runs import relative_distance
+    earlier = {
+        "module.backbone.conv.weight": torch.full((2, 2), 1.0),
+        "module.backbone.bn.weight": torch.full((4,), 1.0),
+        "module.backbone.bn.running_mean": torch.full((4,), 5.0),          # a running statistic: left out
+        "module.backbone.bn.num_batches_tracked": torch.tensor(7),         # a whole number: left out
+        "module.head.weight": torch.full((3,), 2.0),
+    }
+    now = {
+        "module.backbone.conv.weight": torch.full((2, 2), 1.1),
+        "module.backbone.bn.weight": torch.full((4,), 1.1),
+        "module.backbone.bn.running_mean": torch.full((4,), 50.0),
+        "module.backbone.bn.num_batches_tracked": torch.tensor(700),
+        "module.head.weight": torch.full((3,), 2.0),
+    }
+    # backbone: 8 weights went from 1.0 to 1.1, so the difference has length 0.1 x sqrt(8) and the earlier weights sqrt(8)
+    assert relative_distance(now, earlier, "module.backbone.") == pytest.approx(0.1, rel=1e-5)
+    # head: nothing moved
+    assert relative_distance(now, earlier, "module.head.") == 0.0
+
+
+def test_the_numbered_checkpoints_of_a_made_up_run_are_described_as_worked_out_by_hand(tmp_path):
+    run_folder = write_run_folder(tmp_path / "run", made_up_records())
+    report = build_report([run_folder], read_checkpoint_files=True, git_commit="made-up commit")
+    rows = report["runs"][0]["numbered_checkpoints"]
+
+    assert [row["after_epoch"] for row in rows] == [2, 4, 6]
+    # The student's backbone weights are 1.1, 1.2 and 1.3 after epochs 2, 4 and 6 (held in single precision, hence rel=1e-5).
+    assert rows[0]["student_backbone_moved_since_checkpoint_before"] is None
+    assert rows[1]["student_backbone_moved_since_checkpoint_before"] == pytest.approx(0.1 / 1.1, rel=1e-5)
+    assert rows[2]["student_backbone_moved_since_checkpoint_before"] == pytest.approx(0.1 / 1.2, rel=1e-5)
+    # Its head stands still.
+    assert [row["student_head_moved_since_checkpoint_before"] for row in rows] == [None, 0.0, 0.0]
+    # The teacher's backbone is 0.05 below the student's, and its head is the student's.
+    assert rows[0]["teacher_backbone_differs_from_student"] == pytest.approx(0.05 / 1.1, rel=1e-5)
+    assert rows[2]["teacher_backbone_differs_from_student"] == pytest.approx(0.05 / 1.3, rel=1e-5)
+    assert [row["teacher_head_differs_from_student"] for row in rows] == [0.0, 0.0, 0.0]
+    assert [row["mixed_precision_scale"] for row in rows] == [32768.0, 32768.0, 32768.0]
+    assert [row["steps_since_mixed_precision_scale_changed"] for row in rows] == [20, 40, 60]
+
+    text = format_report(report)
+    assert "WEIGHTS AT THE NUMBERED CHECKPOINTS (shown, not checked)" in text
+    assert "            4         0.09091           0                      0.04167           0   3.277e+04                      40" in text
+
+    # Without reading the checkpoint files there is no such table.
+    report = build_report([run_folder], read_checkpoint_files=False, git_commit="made-up commit")
+    assert report["runs"][0]["numbered_checkpoints"] is None
+    assert "WEIGHTS AT THE NUMBERED CHECKPOINTS" not in format_report(report)

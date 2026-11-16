@@ -2,7 +2,7 @@
 
 **Status: part 5, written 2026-11-13 while the three pretraining runs were in progress.** This part holds everything needed to fine-tune one network: the input list, the networks, the starting weights, the run and its records. Prediction (one plain pass and 50 Monte Carlo passes) comes in a later part.
 
-**Part 6, written 2026-11-16,** adds one script, `stage2/check_pretraining_runs.py`, with its tests: the check of the pretraining runs before any of their checkpoints is used (step 2 below). Part 6b, the same day, corrects one comparison in it after its first use on the real run folders (it had counted the memory addresses in a record as a difference between runs) and prints the loss after every epoch.
+**Part 6, written 2026-11-16,** adds one script, `stage2/check_pretraining_runs.py`, with its tests: the check of the pretraining runs before any of their checkpoints is used (step 2 below). Part 6b, the same day, corrects one comparison in it after its first use on the real run folders (it had counted the memory addresses in a record as a difference between runs) and prints the loss after every epoch. Part 6c adds, with `--read-checkpoint-files`, a table of how far the weights moved between numbered checkpoints and of the mixed-precision scale, because a run whose weights have stopped moving still logs a steady loss.
 
 Nothing in parts 5 and 6 changes a file of Stage 1. Every file of part 5 is new, and part 6 adds two test files and one script and edits only this page, so the code the pretraining runs use is the same before and after. The top-level `README.md` will be brought up to date once those runs have finished.
 
@@ -58,14 +58,14 @@ If the folder already holds an earlier part, bring it up to date instead of clon
 
 ### 1. Run the tests
 
-They use made-up images and names only, and touch no file of the study. Seven of the 319 download ImageNet weights.
+They use made-up images and names only, and touch no file of the study. Seven of the 321 download ImageNet weights.
 
 ```bash
 python -c "import sklearn, matplotlib, pandas; print(sklearn.__version__, matplotlib.__version__, pandas.__version__)"
 python -m pytest -q
 ```
 
-Expected: `319 passed`. The whole-run tests train three small networks for a few steps on the CPU and take about a minute together. If the first line fails for `matplotlib`, two tests are reported as skipped (they compare the image reader with the 2024 reader, which was matplotlib's); say so, and they can be run once it is installed.
+Expected: `321 passed`. The whole-run tests train three small networks for a few steps on the CPU and take about a minute together. If the first line fails for `matplotlib`, two tests are reported as skipped (they compare the image reader with the 2024 reader, which was matplotlib's); say so, and they can be run once it is installed.
 
 ### 2. Check the pretraining runs (before any of their checkpoints is used)
 
@@ -81,7 +81,7 @@ It reads the records each run wrote and nothing else: no image, no manifest, no 
 What it prints: one line per run; then for each run, twelve checks of its records against its config (A to L), two checks of its checkpoint files (M and N, only with `--read-checkpoint-files`), every start and resume, and the loss, learning rate, weight decay and minutes of selected epochs next to the 2024 log of the same architecture; the loss after every epoch; last, five checks that the runs agree with each other on commit, manifest, library versions, DINO settings and augmentation. With `--report-folder` the same report is saved, and its `.json` holds every epoch with all digits.
 
 - The checks say whether a run did what its config says, in every epoch and across every restart. They do not say whether the network is good. The loss has no pass mark: it is shown next to its two reference values and a person judges (the top of the script explains them).
-- `--read-checkpoint-files` hashes every numbered checkpoint again and opens the last one. Without it the script takes seconds; with it, as long as reading every checkpoint file takes.
+- `--read-checkpoint-files` hashes every numbered checkpoint again, opens the last one for check N, and opens each in turn for the table of how far the weights moved (shown, not checked; the top of the script explains how to read it). Without it the script takes seconds; with it, as long as reading every checkpoint file takes.
 - It ends with status 0 only if every run is finished and every check passed. A run that is still training shows `finished NO` without a `PROBLEM`.
 - To try it on a small real case first, give it the folder of the Stage 1 smoke run alone.
 
