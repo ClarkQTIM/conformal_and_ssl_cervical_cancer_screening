@@ -56,6 +56,20 @@ def box_lies_inside_image(width, height, x1, x2, y1, y2):
     return 0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height
 
 
+def cut_box_to_image(width, height, x1, x2, y1, y2):
+    """Return the box cut to the image's right and bottom edge: (x1, x2 or the width, y1, y2 or the height).
+
+    This is what the 2024 loader did without saying so. It cropped with
+    `img[y1:y2, x1:x2]` (`gray_zone/loader.py` line 92), and such a slice stops
+    at the edge of the array. The redo does it in one place only, when the
+    input list is built (`stage2/build_input_list.py`), and only if told to:
+    there it is counted and the row is marked. A run never cuts a box.
+
+    Example: an image 640 wide and 480 high, box x 40 to 643, y 30 to 410  ->  x 40 to 640, y 30 to 410.
+    """
+    return x1, min(x2, width), y1, min(y2, height)
+
+
 def crop_to_box(image, x1, x2, y1, y2):
     """Return the part of an RGB image inside its bounding box: height x width x 3, 32-bit numbers from 0 to 255.
 

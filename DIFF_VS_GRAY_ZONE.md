@@ -179,7 +179,7 @@ The recipe part of the config is called `param_dict` in the run script so that t
 | D7 | Rotation and flip: every worker drew the same sequence, and every epoch repeated it | Each image in each epoch gets draws of its own, independent of the number of workers | code review F4; Chris, 2026-11-13 |
 | D8 | Selection metric on raw outputs | On probabilities (C4) | code review F5; Chris, 2026-11-13 |
 | D9 | Always 75 epochs | At most 75; stops once the selection metric has not improved for 20 epochs. The learning-rate rule is unchanged | handoff T10; Chris, 2026-11-13 |
-| D10 | An image that failed to load was loaded again with cut-short files allowed; a box past the edge was cut to the edge | Every image and box is checked once, before any run (`stage2/build_input_list.py`); one problem row and no list is written. A run stops on an unreadable image or a box outside its image | handoff T6, rule 2 |
+| D10 | An image that failed to load was loaded again with cut-short files allowed; a box past the edge was cut to the edge | Every image and box is checked once, before any run (`stage2/build_input_list.py`); one problem row and no list is written. A box past the edge is cut only if the list is built with `--boxes-past-the-edge cut-to-the-edge`, and is then counted and marked in the list (part 7). A run stops on an unreadable image or a box outside its image, and never cuts a box | handoff T6, rule 2 |
 | D11 | The table was read as it came; a later addition dropped rows labelled -1 | A label outside the classes, a malformed box, a repeated image, an unknown partition or a woman in two partitions stops the program, with counts | handoff rule 2, A4 |
 | D12 | 10 loading workers, fixed | Number of workers on the command line; it changes speed only (tested) | — |
 | D13 | Best weights saved straight to the final file, as GPU tensors | Saved as CPU tensors through a temporary file; read back at the end and compared with the hash logged for the best epoch | — |
@@ -197,6 +197,6 @@ A validation image comes out of the redo's steps exactly as out of the steps nam
 ## 5. Not settled by this part
 
 - **Which table.** `stage2/compare_split_tables.py` compares the audit's table with the 2024 table, in counts. The table is chosen after that and pinned by hash in the input list's report.
-- **Problem rows.** If the input list builder finds any, it writes no list. What to do with them (leave out, cut a box to the edge as 2024 did silently) is decided then, and written into code in a later part.
+- **Problem rows.** If the input list builder finds any, it writes no list. The first run on the real table (2026-11-16) found one kind only: 179 of 17,013 boxes pass their image's edge. Part 7 adds a required setting for these, `--boxes-past-the-edge`: `stop`, or `cut-to-the-edge`, which does what the 2024 slice did, counts it, and marks the rows in the list (`box_was_cut`). Which setting the list is built with is Chris's decision and is recorded in the list's report.
 - **Repeatability on the GPU.** Tested on the CPU here (same seed twice gives the same weights, with 0 and with 2 workers). On the server it is tested with `stage2/compare_two_runs.py` before any real run.
 - **The diff of the three uncommitted 2024 files** against commit `9fa282c` has not been read.

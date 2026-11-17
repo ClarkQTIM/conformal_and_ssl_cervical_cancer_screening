@@ -2,7 +2,7 @@
 
 **Status: part 5, written 2026-11-13 while the three pretraining runs were in progress.** This part holds everything needed to fine-tune one network: the input list, the networks, the starting weights, the run and its records. Prediction (one plain pass and 50 Monte Carlo passes) comes in a later part.
 
-**Part 6, written 2026-11-16,** adds one script, `stage2/check_pretraining_runs.py`, with its tests: the check of the pretraining runs before any of their checkpoints is used (step 2 below). Part 6b, the same day, corrects one comparison in it after its first use on the real run folders (it had counted the memory addresses in a record as a difference between runs) and prints the loss after every epoch. Part 6c adds, with `--read-checkpoint-files`, a table of how far the weights moved between numbered checkpoints and of the mixed-precision scale, because a run whose weights have stopped moving still logs a steady loss.
+**Part 6, written 2026-11-16,** adds one script, `stage2/check_pretraining_runs.py`, with its tests: the check of the pretraining runs before any of their checkpoints is used (step 2 below). Part 6b, the same day, corrects one comparison in it after its first use on the real run folders (it had counted the memory addresses in a record as a difference between runs) and prints the loss after every epoch. Part 7 (2026-11-16, after the first run of the input list builder on the real table) adds the setting for boxes that pass their image's edge, described in step 4. Part 6c adds, with `--read-checkpoint-files`, a table of how far the weights moved between numbered checkpoints and of the mixed-precision scale, because a run whose weights have stopped moving still logs a steady loss.
 
 Nothing in parts 5 and 6 changes a file of Stage 1. Every file of part 5 is new, and part 6 adds two test files and one script and edits only this page, so the code the pretraining runs use is the same before and after. The top-level `README.md` will be brought up to date once those runs have finished.
 
@@ -58,14 +58,14 @@ If the folder already holds an earlier part, bring it up to date instead of clon
 
 ### 1. Run the tests
 
-They use made-up images and names only, and touch no file of the study. Seven of the 321 download ImageNet weights.
+They use made-up images and names only, and touch no file of the study. Seven of the 327 download ImageNet weights.
 
 ```bash
 python -c "import sklearn, matplotlib, pandas; print(sklearn.__version__, matplotlib.__version__, pandas.__version__)"
 python -m pytest -q
 ```
 
-Expected: `321 passed`. The whole-run tests train three small networks for a few steps on the CPU and take about a minute together. If the first line fails for `matplotlib`, two tests are reported as skipped (they compare the image reader with the 2024 reader, which was matplotlib's); say so, and they can be run once it is installed.
+Expected: `327 passed`. The whole-run tests train three small networks for a few steps on the CPU and take about a minute together. If the first line fails for `matplotlib`, two tests are reported as skipped (they compare the image reader with the 2024 reader, which was matplotlib's); say so, and they can be run once it is installed.
 
 ### 2. Check the pretraining runs (before any of their checkpoints is used)
 
@@ -101,13 +101,14 @@ It prints counts only, and saves the same report in the output folder. What to l
 
 ```bash
 NUMPY_MADVISE_HUGEPAGE=0 python stage2/build_input_list.py --config configs/stage2_input_list.json \
-    --table-csv <the chosen table> --processes 8
+    --table-csv <the chosen table> --processes 8 --boxes-past-the-edge stop
 ```
 
 - It opens every image of the table once, in full, and checks each box against its image.
 - If every row passes, it writes `input_list.csv` and prints its SHA-256. That hash is given to every run.
 - If a single row has a problem, it writes **no** list, prints how many rows of which kind, and ends with an error. The rows are listed in `rows_with_problems.csv`, which stays on the server. What to do with them is then a decision, not something the script does on its own.
-- The output folder must be empty.
+- `--boxes-past-the-edge` has no default. With `stop`, a box that reaches past its image's edge is a problem like any other, and the report says how much of each such box lies inside its image, which edge it passes and in which studies. With `cut-to-the-edge`, such a box is cut to the edge, which is what the 2024 loader's slice did without saying so; the row goes into the list with the cut box and `box_was_cut` set to 1, and the report counts these rows. A box of which nothing lies inside its image stays a problem under either setting. The first run on the real table (2026-11-16) found 179 such boxes among 17,013; which setting the list is built with is Chris's decision.
+- The output folder must be empty. A folder left by an earlier attempt is moved aside, not deleted.
 - `NUMPY_MADVISE_HUGEPAGE=0` changes speed only: it avoids the slow loading seen at the first pretraining launch. The fine-tuning launch script sets it by itself.
 
 ### 5. Smoke runs, and the repeatability check (gate S2-G4)

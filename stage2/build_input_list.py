@@ -15,6 +15,25 @@ a problem, it writes NO input list. It writes the counts (and, on the server
 only, the rows concerned), and a person decides what to do. Nothing is left
 out, cut or replaced by this script on its own.
 
+Boxes that pass the image's edge
+--------------------------------
+The first run on the real table (2026-11-16) found 179 of 17,013 boxes that
+reach past the right or bottom edge of their image; everything else passed.
+What happens to such a box is therefore a setting that must be given on the
+command line, with no default:
+
+  --boxes-past-the-edge stop
+      Such a row is a problem, and no list is written. The report says how
+      much of each box lies inside its image, which edge it passes, and in
+      which studies. This is the setting for looking before deciding.
+
+  --boxes-past-the-edge cut-to-the-edge
+      The box is cut to the image's edge, which is what the 2024 slice did
+      (`cut_box_to_image` in stage2/image_steps.py). The row goes into the list
+      with the cut box and with `box_was_cut` set to 1; the report counts these
+      rows. A box of which nothing lies inside its image cannot be cut and
+      stays a problem.
+
 What it does
 ------------
   1. Reads the table (image name, partition, label, bounding box, woman) and
@@ -22,7 +41,8 @@ What it does
   2. Finds each image under the image folder by its file name, as Stage 1 did.
   3. Opens every image in full, with the one function every run uses, and
      checks that the image is stored as RGB and that its box lies inside it.
-  4. If every row passed: writes the input list and its SHA-256.
+  4. Applies the setting for boxes that pass the image's edge.
+  5. If every row passed: writes the input list and its SHA-256.
 
 What it writes (in the output folder, which is OUTSIDE the git repo)
 --------------------------------------------------------------------
@@ -35,7 +55,8 @@ an image, or an ID.
 
 Run it (on the server):
     python stage2/build_input_list.py --config configs/stage2_input_list.json \\
-        --table-csv <path to the table> --processes <number>
+        --table-csv <path to the table> --processes <number> \\
+        --boxes-past-the-edge <stop or cut-to-the-edge>
 
 The table and the number of processes are given on the command line: which
 table to use is decided after `stage2/compare_split_tables.py` has been run,
@@ -64,13 +85,14 @@ from PIL import Image
 from common.run_records import current_git_commit_of_clean_repo, sha256_of_file, write_json_file
 from stage1.image_files import index_files_by_name, open_image_as_rgb
 from stage1.woman_id import KNOWN_PARTITIONS
-from stage2.image_steps import box_lies_inside_image, crop_to_box
+from stage2.image_steps import box_lies_inside_image, crop_to_box, cut_box_to_image
 from stage2.input_list import read_input_list, write_input_list
 from stage2.input_table import COLUMNS_THAT_ARE_READ, count_by_partition_and_class, read_fine_tuning_table
 
 CONFIG_KEYS = ["image_root_folder", "number_of_classes", "output_folder"]
 
 OUTCOME_IN_THE_LIST = "in the input list"
+OUTCOME_IN_THE_LIST_BOX_CUT = "in the input list, its box cut to the image's edge"
 OUTCOME_NOT_FOUND = "image file not found"
 OUTCOME_SEVERAL_DIFFERENT_FILES = "several different files have this name"
 OUTCOME_UNREADABLE = "image cannot be read"
@@ -78,12 +100,19 @@ OUTCOME_NOT_RGB = "image is not stored as RGB"
 OUTCOME_BOX_PASSES_EDGE = "bounding box passes the image's edge"
 ALL_OUTCOMES = [
     OUTCOME_IN_THE_LIST,
+    OUTCOME_IN_THE_LIST_BOX_CUT,
     OUTCOME_NOT_FOUND,
     OUTCOME_SEVERAL_DIFFERENT_FILES,
     OUTCOME_UNREADABLE,
     OUTCOME_NOT_RGB,
     OUTCOME_BOX_PASSES_EDGE,
 ]
+OUTCOMES_THAT_ARE_IN_THE_LIST = [OUTCOME_IN_THE_LIST, OUTCOME_IN_THE_LIST_BOX_CUT]
+
+# The two settings for a box that passes its image's edge (see the top of this file).
+RULE_STOP = "stop"
+RULE_CUT_TO_THE_EDGE = "cut-to-the-edge"
+RULES_FOR_BOXES_PAST_THE_EDGE = [RULE_STOP, RULE_CUT_TO_THE_EDGE]
 
 
 # --------------------------------------------------------------------------- reading the inputs
@@ -136,6 +165,33 @@ def locate_images(rows, paths_of_file_name):
                 row["outcome"] = OUTCOME_SEVERAL_DIFFERENT_FILES
 
 
+def describe_box_past_the_edge(image, x1, x2, y1, y2):
+    """Facts about a box that passes its image's edge, for the report. Nothing is decided here.
+
+    The table reader has already refused negative coordinates and empty boxes
+    (`stage2/input_table.py`), so the right and the bottom edge are the only
+    ones a box can pass.
+    """
+    width, height = image.size
+    cut_x1, cut_x2, cut_y1, cut_y2 = cut_box_to_image(width, height, x1, x2, y1, y2)
+    cut_box_lies_inside = box_lies_inside_image(width, height, cut_x1, cut_x2, cut_y1, cut_y2)
+    facts = {
+        "passes_the_right_edge": x2 > width,
+        "passes_the_bottom_edge": y2 > height,
+        "fits_if_width_and_height_are_swapped": box_lies_inside_image(height, width, x1, x2, y1, y2),
+        "cut_box": [cut_x1, cut_x2, cut_y1, cut_y2],
+        "cut_box_lies_inside_the_image": cut_box_lies_inside,
+    }
+    if cut_box_lies_inside:
+        facts["share_of_the_box_inside_the_image"] = (cut_x2 - cut_x1) * (cut_y2 - cut_y1) / ((x2 - x1) * (y2 - y1))
+        cut_crop = crop_to_box(image, cut_x1, cut_x2, cut_y1, cut_y2)
+        facts["cut_crop_has_one_single_value"] = bool(cut_crop.min() == cut_crop.max())
+    else:
+        # The box begins beyond the image: nothing of it lies inside, and there is nothing to cut it to.
+        facts["share_of_the_box_inside_the_image"] = 0.0
+    return facts
+
+
 def check_one_image_and_box(task):
     """Open one image in full and compare it with its bounding box. Runs in a worker process.
 
@@ -162,6 +218,7 @@ def check_one_image_and_box(task):
     if not box_lies_inside_image(width, height, x1, x2, y1, y2):
         result["outcome"] = OUTCOME_BOX_PASSES_EDGE
         result["pixels_past_the_edge"] = max(x2 - width, y2 - height)
+        result.update(describe_box_past_the_edge(image, x1, x2, y1, y2))
         return result
 
     cropped = crop_to_box(image, x1, x2, y1, y2)
@@ -188,6 +245,24 @@ def check_every_located_image(rows, number_of_processes):
     for row in rows_to_check:
         row["check"] = result_of_image_name[row["image_name"]]
         row["outcome"] = row["check"]["outcome"]
+
+
+def apply_rule_for_boxes_past_the_edge(rows, rule):
+    """Carry out the setting given on the command line. Every row gets `box_was_cut`, 0 or 1.
+
+      'stop'             nothing changes: a box that passes the edge stays a problem
+      'cut-to-the-edge'  the box is cut to the image's edge and the row goes into the list, marked;
+                         a box of which nothing lies inside its image stays a problem
+    """
+    if rule not in RULES_FOR_BOXES_PAST_THE_EDGE:
+        raise ValueError(f"the rule for boxes that pass the edge must be one of {RULES_FOR_BOXES_PAST_THE_EDGE}, not {rule!r}")
+    for row in rows:
+        row["box_was_cut"] = 0
+        can_be_cut = row["outcome"] == OUTCOME_BOX_PASSES_EDGE and row["check"]["cut_box_lies_inside_the_image"]
+        if rule == RULE_CUT_TO_THE_EDGE and can_be_cut:
+            row["x1"], row["x2"], row["y1"], row["y2"] = row["check"]["cut_box"]
+            row["box_was_cut"] = 1
+            row["outcome"] = OUTCOME_IN_THE_LIST_BOX_CUT
 
 
 # --------------------------------------------------------------------------- counting (aggregate only)
@@ -271,16 +346,79 @@ def summarise_images_and_boxes(rows):
     }
 
 
+def band_of_share_inside(share):
+    """Name the band that a share (0 to 1) of a box lying inside its image falls into."""
+    if share == 0:
+        return "nothing of the box"
+    if share < 0.50:
+        return "less than half"
+    if share < 0.75:
+        return "0.50 to 0.75"
+    if share < 0.95:
+        return "0.75 to 0.95"
+    return "0.95 or more"
+
+
 def summarise_boxes_past_the_edge(rows):
-    past = [row["check"]["pixels_past_the_edge"] for row in rows if row["outcome"] == OUTCOME_BOX_PASSES_EDGE]
-    if len(past) == 0:
+    """Counts about the boxes that pass their image's edge in the table, whatever was then done with them."""
+    checks = []
+    partitions = []
+    studies = []
+    for row in rows:
+        if "check" in row and "pixels_past_the_edge" in row["check"]:
+            checks.append(row["check"])
+            partitions.append(row["partition"])
+            studies.append(row["study"])
+    if len(checks) == 0:
         return {"boxes": 0}
-    return {
-        "boxes": len(past),
+
+    past = [check["pixels_past_the_edge"] for check in checks]
+    shares = [check["share_of_the_box_inside_the_image"] for check in checks]
+    by_share = {band: 0 for band in ["0.95 or more", "0.75 to 0.95", "0.50 to 0.75", "less than half", "nothing of the box"]}
+    for share in shares:
+        by_share[band_of_share_inside(share)] += 1
+    which_edge = {"the right edge only": 0, "the bottom edge only": 0, "both": 0}
+    for check in checks:
+        if check["passes_the_right_edge"] and check["passes_the_bottom_edge"]:
+            which_edge["both"] += 1
+        elif check["passes_the_right_edge"]:
+            which_edge["the right edge only"] += 1
+        else:
+            which_edge["the bottom edge only"] += 1
+    by_study = {}
+    for study in sorted(set(studies)):
+        by_study[study] = sum(1 for one in studies if one == study)
+
+    summary = {
+        "boxes": len(checks),
+        "by partition": {partition: sum(1 for one in partitions if one == partition) for partition in KNOWN_PARTITIONS},
+        "by study": by_study,
         "pixels past the edge": smallest_median_largest(past),
         "boxes past the edge by 1 or 2 pixels": sum(1 for pixels in past if pixels <= 2),
         "boxes past the edge by more than 2 pixels": sum(1 for pixels in past if pixels > 2),
+        "which edge": which_edge,
+        "share of the box that lies inside the image": smallest_median_largest(shares),
+        "boxes by the share that lies inside the image": by_share,
+        "boxes that would fit if the image's width and height were swapped": sum(
+            1 for check in checks if check["fits_if_width_and_height_are_swapped"]
+        ),
+        "boxes that cannot be cut, because nothing of them lies inside the image": sum(
+            1 for check in checks if not check["cut_box_lies_inside_the_image"]
+        ),
     }
+    cut_boxes = [check["cut_box"] for check in checks if check["cut_box_lies_inside_the_image"]]
+    if len(cut_boxes) > 0:
+        cut_widths = [x2 - x1 for x1, x2, y1, y2 in cut_boxes]
+        cut_heights = [y2 - y1 for x1, x2, y1, y2 in cut_boxes]
+        summary["cut to the edge, box width in pixels"] = smallest_median_largest(cut_widths)
+        summary["cut to the edge, box height in pixels"] = smallest_median_largest(cut_heights)
+        summary["cut to the edge, boxes smaller than 256 pixels in width or height"] = sum(
+            1 for width, height in zip(cut_widths, cut_heights) if width < 256 or height < 256
+        )
+        summary["cut to the edge, boxes that hold one single intensity value"] = sum(
+            1 for check in checks if check["cut_box_lies_inside_the_image"] and check["cut_crop_has_one_single_value"]
+        )
+    return summary
 
 
 # --------------------------------------------------------------------------- writing the outputs
@@ -291,7 +429,7 @@ def write_rows_with_problems(file_path, rows):
         writer = csv.writer(file)
         writer.writerow(["image_name", "partition", "outcome"])
         for row in rows:
-            if row["outcome"] != OUTCOME_IN_THE_LIST:
+            if row["outcome"] not in OUTCOMES_THAT_ARE_IN_THE_LIST:
                 writer.writerow([row["image_name"], row["partition"], row["outcome"]])
 
 
@@ -314,16 +452,20 @@ def format_report(report):
         per_partition = "   ".join(
             f"{partition} {report['outcomes_by_partition'][partition][outcome]:6d}" for partition in KNOWN_PARTITIONS
         )
-        lines.append(f"   {outcome:42s} {per_partition}")
+        lines.append(f"   {outcome:52s} {per_partition}")
     lines.append(f"   images that cannot be read, by kind of error: {report['unreadable_by_error_type']}")
-    lines.append(f"   boxes that pass the image's edge: {report['boxes_past_the_edge']}")
     lines.append(f"   how often a file name was found below the image folder: {report['times_found_on_disk']}")
+    lines.append("")
+    lines.append("2b. Boxes that pass the image's edge in the table")
+    lines.append(f"   setting given on the command line: {report['rule_for_boxes_past_the_edge']}")
+    for name, value in report["boxes_past_the_edge"].items():
+        lines.append(f"   {name}: {value}")
     lines.append("")
     lines.append("3. Where the images were found (folder below the image folder), by partition")
     for folder in sorted(report["source_folders_by_partition"].keys()):
         lines.append(f"   {folder}: {report['source_folders_by_partition'][folder]}")
     lines.append("")
-    lines.append("4. Images and boxes that passed every check")
+    lines.append("4. Images and boxes that passed every check as they stand in the table")
     for name, value in report["images_and_boxes"].items():
         lines.append(f"   {name}: {value}")
     lines.append("")
@@ -333,6 +475,7 @@ def format_report(report):
     if report["input_list_written"]:
         lines.append(f"   INPUT LIST WRITTEN: {report['input_list_csv']}")
         lines.append(f"   rows in the list: {report['rows_in_the_input_list']}")
+        lines.append(f"   of them, rows whose box was cut to the image's edge: {report['rows_in_the_input_list_with_a_cut_box']}")
         lines.append(f"   input list SHA-256: {report['input_list_sha256']}")
     else:
         lines.append("   NO INPUT LIST WAS WRITTEN, because at least one row has a problem.")
@@ -343,7 +486,7 @@ def format_report(report):
 
 # --------------------------------------------------------------------------- the whole job
 
-def build_input_list(config, table_csv, number_of_processes, git_commit):
+def build_input_list(config, table_csv, number_of_processes, git_commit, rule_for_boxes_past_the_edge):
     """Do the whole job and return the report (a dictionary of counts)."""
     started_at = time.time()
     output_folder = config["output_folder"]
@@ -358,8 +501,11 @@ def build_input_list(config, table_csv, number_of_processes, git_commit):
 
     print("Opening every image and checking its box ...", flush=True)
     check_every_located_image(rows, number_of_processes)
+    # The summary of these boxes is taken before the rule is applied, so it is the same under either setting.
+    boxes_past_the_edge = summarise_boxes_past_the_edge(rows)
+    apply_rule_for_boxes_past_the_edge(rows, rule_for_boxes_past_the_edge)
 
-    rows_with_a_problem = sum(1 for row in rows if row["outcome"] != OUTCOME_IN_THE_LIST)
+    rows_with_a_problem = sum(1 for row in rows if row["outcome"] not in OUTCOMES_THAT_ARE_IN_THE_LIST)
     report = {
         "built_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "host": socket.gethostname(),
@@ -373,7 +519,8 @@ def build_input_list(config, table_csv, number_of_processes, git_commit):
         "table_counts_by_partition": count_by_partition_and_class(rows, config["number_of_classes"]),
         "outcomes_by_partition": count_outcomes_by_partition(rows),
         "unreadable_by_error_type": count_unreadable_by_error_type(rows),
-        "boxes_past_the_edge": summarise_boxes_past_the_edge(rows),
+        "rule_for_boxes_past_the_edge": rule_for_boxes_past_the_edge,
+        "boxes_past_the_edge": boxes_past_the_edge,
         "times_found_on_disk": count_times_found_on_disk(rows),
         "source_folders_by_partition": count_source_folders_by_partition(rows, image_root_folder),
         "images_and_boxes": summarise_images_and_boxes(rows),
@@ -392,6 +539,7 @@ def build_input_list(config, table_csv, number_of_processes, git_commit):
         report["input_list_csv"] = input_list_csv
         report["input_list_sha256"] = input_list_sha256
         report["rows_in_the_input_list"] = len(rows_read_back)
+        report["rows_in_the_input_list_with_a_cut_box"] = sum(row["box_was_cut"] for row in rows_read_back)
     else:
         write_rows_with_problems(os.path.join(output_folder, "rows_with_problems.csv"), rows)
 
@@ -407,6 +555,8 @@ def main():
     parser.add_argument("--config", required=True, help="path to configs/stage2_input_list.json")
     parser.add_argument("--table-csv", required=True, help="the table with image names, partitions, labels and boxes")
     parser.add_argument("--processes", required=True, type=int, help="number of processes that open images")
+    parser.add_argument("--boxes-past-the-edge", required=True, choices=RULES_FOR_BOXES_PAST_THE_EDGE,
+                        help="what to do with a box that passes its image's edge; explained at the top of this file")
     command_line = parser.parse_args()
 
     config = read_config(command_line.config)
@@ -418,7 +568,8 @@ def main():
     git_commit = current_git_commit_of_clean_repo(REPO_ROOT)
     prepare_empty_output_folder(config["output_folder"])
 
-    report = build_input_list(config, command_line.table_csv, command_line.processes, git_commit)
+    report = build_input_list(config, command_line.table_csv, command_line.processes, git_commit,
+                              command_line.boxes_past_the_edge)
     print()
     print(format_report(report))
     if not report["input_list_written"]:

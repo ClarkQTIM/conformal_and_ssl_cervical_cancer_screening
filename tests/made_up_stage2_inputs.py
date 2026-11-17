@@ -52,6 +52,7 @@ def write_made_up_images_and_input_list(folder, images_per_partition):
                 "label": image_number % 3,
                 "x1": 40, "x2": 440, "y1": 30, "y2": 410,
                 "woman": f"MADE_UP|{partition}_{image_number}",
+                "box_was_cut": 0,
             })
     input_list_csv = os.path.join(folder, "input_list.csv")
     write_input_list(input_list_csv, rows)

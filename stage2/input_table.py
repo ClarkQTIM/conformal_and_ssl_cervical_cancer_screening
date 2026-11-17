@@ -55,7 +55,8 @@ def read_fine_tuning_table(table_path, number_of_classes):
     """Read the table and return one dictionary per image. Stops if the table is not as expected.
 
     Each returned row has: image_name, partition, label (0 .. number_of_classes - 1),
-    woman (study and woman number joined, as in Stage 1), x1, x2, y1, y2 (whole numbers).
+    woman (study and woman number joined, as in Stage 1), study (for counts by study),
+    x1, x2, y1, y2 (whole numbers).
     """
     header = pd.read_csv(table_path, nrows=0)
     missing_columns = [name for name in COLUMNS_THAT_ARE_READ if name not in header.columns]
@@ -89,6 +90,7 @@ def read_fine_tuning_table(table_path, number_of_classes):
             "partition": record[PARTITION_COLUMN],
             "label": label,
             "woman": woman_key(record[STUDY_COLUMN], record[WOMAN_ID_COLUMN]),
+            "study": record[STUDY_COLUMN],
             "x1": x1, "x2": x2, "y1": y1, "y2": y2,
         })
 

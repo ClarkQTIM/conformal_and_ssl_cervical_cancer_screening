@@ -17,8 +17,11 @@ import csv
 
 from common.run_records import sha256_of_file
 
-INPUT_LIST_COLUMNS = ["image_name", "image_path", "partition", "label", "x1", "x2", "y1", "y2", "woman"]
-COLUMNS_HOLDING_WHOLE_NUMBERS = ["label", "x1", "x2", "y1", "y2"]
+# `box_was_cut` is 1 for a row whose box passed its image's edge in the table and was
+# cut to the edge when the list was built, and 0 otherwise. x2 and y2 are then the cut
+# values. The column lets a later analysis leave those images out, by code.
+INPUT_LIST_COLUMNS = ["image_name", "image_path", "partition", "label", "x1", "x2", "y1", "y2", "woman", "box_was_cut"]
+COLUMNS_HOLDING_WHOLE_NUMBERS = ["label", "x1", "x2", "y1", "y2", "box_was_cut"]
 
 
 def write_input_list(input_list_csv, rows):
