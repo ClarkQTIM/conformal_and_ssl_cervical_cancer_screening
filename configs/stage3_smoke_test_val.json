@@ -1,0 +1,7 @@
+{
+  "partition": "val",
+  "monte_carlo_passes": 50,
+  "batch_size": 8,
+  "predictions_folder": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage3/smoke_tests_val",
+  "maximum_number_of_images_per_class": 16
+}

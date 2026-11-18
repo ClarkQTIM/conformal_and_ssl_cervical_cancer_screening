@@ -58,14 +58,14 @@ If the folder already holds an earlier part, bring it up to date instead of clon
 
 ### 1. Run the tests
 
-They use made-up images and names only, and touch no file of the study. Seven of the 327 download ImageNet weights.
+They use made-up images and names only, and touch no file of the study. Seven of the 349 download ImageNet weights (22 of the 349 belong to Stage 3).
 
 ```bash
 python -c "import sklearn, matplotlib, pandas; print(sklearn.__version__, matplotlib.__version__, pandas.__version__)"
 python -m pytest -q
 ```
 
-Expected: `327 passed`. The whole-run tests train three small networks for a few steps on the CPU and take about a minute together. If the first line fails for `matplotlib`, two tests are reported as skipped (they compare the image reader with the 2024 reader, which was matplotlib's); say so, and they can be run once it is installed.
+Expected: `349 passed`. The whole-run tests train three small networks for a few steps on the CPU and take about a minute together. If the first line fails for `matplotlib`, two tests are reported as skipped (they compare the image reader with the 2024 reader, which was matplotlib's); say so, and they can be run once it is installed.
 
 ### 2. Check the pretraining runs (before any of their checkpoints is used)
 
