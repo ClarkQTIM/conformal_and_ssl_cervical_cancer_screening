@@ -23,6 +23,7 @@ A redo of the study behind *Lessons Learned Applying Self-Supervision and Confor
 | `finetune_core/` | The pieces of the 2024 fine-tuning code that are reused, copied with listed changes. See `DIFF_VS_GRAY_ZONE.md`. |
 | `stage2/` | Fine-tuning: input list, image steps, networks and starting weights, seeding, the run script, and the checks of runs. See `stage2/README.md`. |
 | `stage3/` | Predictions: one plain pass and 50 seeded Monte Carlo passes per image, and the prediction file. See `stage3/README.md`. |
+| `stage4/` | The analysis: the paper's six experiments redone from the prediction files, with splits by woman, the conformal procedure, intervals and tests from resampling women. See `stage4/README.md`. |
 | `launch/` | Small shell scripts that start a command on one GPU. |
 | `configs/` | Settings, as JSON files with fixed sets of keys. |
 | `tests/` | Small tests with expected values that can be checked by hand. |

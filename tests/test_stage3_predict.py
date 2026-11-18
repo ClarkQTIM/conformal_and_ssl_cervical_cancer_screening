@@ -190,6 +190,33 @@ def test_the_record_says_what_was_predicted_with_what(made_up):
         assert os.path.isfile(os.path.join(made_up["first_folder"], name))
 
 
+def test_the_analysis_can_read_what_the_prediction_wrote(made_up):
+    """The analysis (stage4/six_experiments.py) checks a prediction file against the record written with it.
+
+    This test hands it a folder written by the real prediction function, so that a change to the
+    record's entries here cannot go unnoticed there.
+    """
+    from stage4.six_experiments import read_predictions_of_one_model
+
+    expected_run = {"run_name": "resnet50_dino_seed0", "architecture": "resnet50", "arm": "dino"}
+    rows_by_image_name, about_the_model = read_predictions_of_one_model(
+        made_up["first_folder"], expected_run, "test2", 3, NUMBER_OF_PASSES, smoke_test=False)
+    assert sorted(rows_by_image_name.keys()) == sorted(row["image_name"] for row in made_up["test2_rows"])
+    record = made_up["first_record"]
+    assert about_the_model["seed"] == 0
+    assert about_the_model["prediction_file_sha256"] == record["prediction_file_sha256"]
+    assert about_the_model["best_metric_model_weights_sha256"] == record["model"]["best_metric_model_weights_sha256"]
+    assert about_the_model["best_metric_epoch"] == record["model"]["best_metric_epoch"]
+    assert about_the_model["input_list_sha256"] == made_up["input_list_sha256"]
+    assert about_the_model["whole_partition_was_predicted"] is True
+    assert about_the_model["git_commit_of_the_prediction"] == "made-up commit"
+    assert about_the_model["rows"] == 7
+
+    with pytest.raises(ValueError, match="the prediction record says arm 'dino', the config expects 'supervised'"):
+        read_predictions_of_one_model(made_up["first_folder"], dict(expected_run, arm="supervised"), "test2", 3,
+                                      NUMBER_OF_PASSES, smoke_test=False)
+
+
 def test_nothing_printed_names_an_image_or_gives_a_result(made_up):
     printed = made_up["first_printed"]
     assert "partition test2" in printed and "Wrote 7 rows" in printed and "No image was skipped" in printed

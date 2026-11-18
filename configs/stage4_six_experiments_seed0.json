@@ -1,0 +1,44 @@
+{
+  "smoke_test": false,
+  "predictions_folder": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage3/predictions_test2",
+  "partition": "test2",
+  "class_names": [
+    "Normal",
+    "Indeterminate",
+    "Severe"
+  ],
+  "monte_carlo_passes": 50,
+  "models": [
+    {
+      "architecture": "resnet50",
+      "supervised": "resnet50_supervised_seed0",
+      "dino": "resnet50_dino_seed0"
+    },
+    {
+      "architecture": "densenet121",
+      "supervised": "densenet121_supervised_seed0",
+      "dino": "densenet121_dino_seed0"
+    },
+    {
+      "architecture": "efficientnet_v2_s",
+      "supervised": "efficientnet_v2_s_supervised_seed0",
+      "dino": "efficientnet_v2_s_dino_seed0"
+    }
+  ],
+  "leave_out_images_whose_box_was_cut": false,
+  "alpha": 0.1,
+  "calibration_share": 0.2,
+  "number_of_splits": 100,
+  "number_of_resamplings_of_women": 10000,
+  "analysis_seed": 0,
+  "classes_of_experiment_1": [
+    "Normal",
+    "Severe"
+  ],
+  "classes_of_experiment_4": [
+    "Normal",
+    "Severe"
+  ],
+  "tested_statistic_of_the_central_claim": "error_detection_by_sets_of_one",
+  "output_folder": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage4/six_experiments_seed0"
+}

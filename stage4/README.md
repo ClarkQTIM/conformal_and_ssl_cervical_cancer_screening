@@ -1,0 +1,155 @@
+# Stage 4: the paper's six experiments, redone
+
+One script, `stage4/six_experiments.py`, reads the prediction files of Stage 3 and writes every number
+of the paper's six experiments and of the test of its central claim, with intervals and tests that
+respect women. The analysis plan (`claude/ANALYSIS_PLAN_DRAFT.md`, section 9) says what is computed and
+why; this page says where each part is in the code and how to run it.
+
+It needs no GPU, and hides the GPUs from itself when it is started (`CUDA_VISIBLE_DEVICES` is set to
+nothing in `main`), so it cannot touch a card. It reads prediction files and nothing else.
+
+## The gate
+
+**A config that names predictions of `test2` is run only after Chris has approved the analysis plan.**
+The script cannot know whether he has; whoever runs it must. The smoke config reads the smoke
+predictions of `val` (48 images), so it may be run at any time, and its numbers mean nothing.
+
+## The files
+
+| File | What it holds |
+|---|---|
+| `conformal.py` | LAC scores, the rank of the quantile, q̂ with whole-number weights, the thresholds of the two versions (one q̂; one q̂ per true class), prediction sets, set lengths |
+| `splits.py` | A woman's stratum, the split by woman, the check that no woman is on both sides, the split file |
+| `count_table.py` | For each split one table of counts by predicted class, true class and set length; every statistic of E2 to E6 and of section 9.7 read off that table; the average over the splits |
+| `resampling.py` | The weights of one resampling of the women, the percentile interval, the two-sided p-value, Holm's correction, the AUC with weights (E1) |
+| `six_experiments.py` | Reads and checks the prediction files, puts the above together, forms the comparisons and writes the output folder |
+| `report.py` | Lays `numbers.csv` and `comparisons.csv` out as `report.txt`. It computes nothing |
+
+## How a number comes about
+
+1. **Probabilities:** the mean of the 50 Monte Carlo passes (`mc_mean_p0` to `mc_mean_p2`; Chris,
+   2026-11-18). The predicted class is the largest of the three.
+2. **Models are joined by image name,** never by the order of rows. The script stops unless every
+   model predicted the same images with the same label and woman.
+3. **Splits:** 100, by woman. A woman's stratum is her most severe label. In each stratum one fifth of
+   the women, rounded to the nearest whole number, calibrate; all images of a woman go where she goes.
+   Split number *s* has its own stream of random numbers, so it is the same split in every analysis
+   with the same seed.
+4. **Conformal, in each split:** the score of a class is 1 − its probability. q̂ is the k-th smallest
+   score of the true class among the calibration images, k = ⌈(1 − α)(n + 1)⌉; infinite if k > n. A
+   class is in an image's set if its score is at most q̂. "marginal" has one q̂ (the paper's version);
+   "class_conditional" has one for each true class. An empty set has length 0.
+5. **Statistics:** from the split's count table, then averaged over the splits. A statistic that does
+   not exist in a split (a group with no image) is left out of its average, and the number of splits in
+   which it existed is written next to it.
+6. **E1** uses no split and no set: the AUC of a class against the rest, on all images.
+7. **Intervals and tests:** the women are drawn again with replacement, 10,000 times. A woman drawn
+   twice brings all her images twice, on her side of each split, and everything is computed again, q̂
+   included. The interval of a number is the 2.5th to 97.5th percentile of its 10,000 values. A
+   comparison is one number minus another; its p-value is two-sided from the same draws. Holm's
+   correction is taken within each family (E1, E2, E4, E6, claim) and conformal version.
+
+`numpy.quantile(..., method="higher")`, the call of the tutorial the paper cites, gives the next score
+up from the k-th smallest whenever there are 19 calibration scores or more. `conformal.py` has it as
+`quantile_as_numpy_higher`, for the comparison with the 2024 code; the experiments do not use it.
+
+## The central claim, and the one setting that is still Chris's to confirm
+
+Section 9.7 asks whether the prediction set tells wrong predictions from right ones, and whether it
+does so better with SSL. `count_table.py` computes two numbers for that (both 0.5 when the sets tell
+nothing, 1 when they tell everything):
+
+- **`error_detection_by_set_length`:** the chance that a wrong prediction has a longer set than a right
+  one, ties counting half. This is what plan draft 0.5 proposed.
+- **`error_detection_by_sets_of_one`:** a set of exactly one class is read as a decisive answer, every
+  other set as not decisive; the number is the mean of the share of wrong predictions that are not
+  decisive and the share of right predictions that are decisive.
+
+They differ when sets are empty. With LAC an image gets an empty set when no class is probable enough:
+an empty set marks an unsure image, yet it is the shortest set there is. Read by length, empty sets
+count as the surest. This showed on made-up predictions while this code was written, before any
+prediction of `test2` existed. The config key `tested_statistic_of_the_central_claim` names the one of
+the two that is tested between the arms; the configs here name `error_detection_by_sets_of_one`
+(proposed by the assistant on 2026-11-18; for Chris to confirm before the plan is approved). The other
+one is reported with its interval and without a test.
+
+## Partial runs
+
+A config may leave an arm out (`"dino": null`). Then no comparison between the arms is made for that
+architecture (E1, E6, the central claim), and Holm's correction is taken within the comparisons that
+exist, which are fewer than the plan's families. The report says so at its top and lists both sizes
+at its end. The values, intervals and uncorrected p-values of a partial run are the same as in the
+full run later (the splits and the draws do not depend on which models are analysed); only the
+corrected p-values change.
+
+## What it writes
+
+Into the `output_folder` of the config, which must be new or empty:
+
+| File | What it holds | May leave the server |
+|---|---|---|
+| `report.txt` | the tables, for reading | yes |
+| `numbers.csv` | every number: value, interval, in how many splits and draws it existed | yes |
+| `comparisons.csv` | every comparison: the two values, the difference with its interval, p, p after Holm | yes |
+| `thresholds.csv` | q̂ of every split, model, version and class, and how many calibration images stand behind it | yes |
+| `analysis_record.json` | what was read (with SHA-256), counts, settings, families, timings | yes |
+| `effective_config.json`, `environment.json`, `pip_freeze.txt`, `run_start.json` | the settings and the software | yes |
+| **`splits.csv`** | **which woman calibrates in which split** | **NO: it names women** |
+
+The script prints counts and timings, and no number of the report.
+
+## How to run it
+
+Use a clone of the repo at this commit that no training run was started from (the `_stage3` clone).
+
+### 1. Smoke test on the `val` smoke predictions (any time)
+
+It needs the three smoke predictions of `stage3/README.md`, step 1.
+
+```bash
+python stage4/six_experiments.py --config configs/stage4_smoke_test_val.json
+```
+
+A few seconds. With 48 images there are about ten calibration images in a split, so many q̂ are
+infinite and many statistics do not exist: the report is full of `-`. What it shows is that the script
+reads real prediction folders and writes its files.
+
+### 2. The six experiments on `test2` (after the plan is approved, and after the `test2` predictions exist)
+
+```bash
+python stage4/six_experiments.py --config configs/stage4_six_experiments_supervised_seed0.json    # the three supervised models
+python stage4/six_experiments.py --config configs/stage4_six_experiments_seed0.json               # all six, once the SSL arms exist
+```
+
+One core, and about 80 to 100 seconds for each model and conformal version (measured in the sandbox on
+made-up predictions of the size of `test2`): some 10 minutes for three models and 20 for six, if a
+core is free. It prints how far it is every 500 resamplings.
+
+## Tests
+
+`tests/test_stage4_conformal.py`, `test_stage4_splits.py`, `test_stage4_count_table.py`,
+`test_stage4_resampling.py` and `test_stage4_six_experiments.py`, with made-up women and made-up
+probabilities (`tests/made_up_predictions.py`). Among them:
+
+- the rank of the quantile against exact fractions, for every n up to 5,000;
+- sets built by this code cover the true class as often as the theory says (k / (n + 1)), overall and
+  within each class;
+- two examples small enough to follow by hand: nine images for the statistics, and 27 calibration with
+  5 evaluation images from probabilities to the count table, for both versions;
+- weights give the same tables as listing every image that many times;
+- the reported values of a whole made-up analysis equal a second computation written in the plainest
+  way, image by image, and one resampling equals that computation on the women it drew;
+- the AUC with weights equals scikit-learn's;
+- the analysis run again gives the same files whatever the order of rows in the prediction files;
+- no file but `splits.csv` names a woman or an image;
+- prediction files that were changed, that are of another run, partition or input list, or that do not
+  hold the same images, labels and women, are refused before anything is written.
+
+## Not here yet
+
+- The legacy check (plan, section 9.9): the paper's Tables 1 to 4 from the 2024 prediction files with
+  the 2024 split and tests. It needs the audit's code.
+- The reviewers' additions (section 9.10), which come after the six experiments are reported.
+- The table over the five training seeds (section 9.8). Each seed can be analysed with a config of its
+  own already; the table that puts them together is not written.
+- LaTeX tables and figures made from `numbers.csv` and `comparisons.csv`.

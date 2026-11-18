@@ -83,7 +83,7 @@ It writes into `<stage3 outputs>/predictions_test2/<architecture>_<arm>_seed<see
 
 ## Tests
 
-`tests/test_stage3_prediction_file.py` (10 tests) and `tests/test_stage3_predict.py` (12 tests, on the
+`tests/test_stage3_prediction_file.py` (10 tests) and `tests/test_stage3_predict.py` (13 tests, on the
 CPU with a made-up run). Among them: the plain pass in the file is what the kept network gives for an
 image run through it alone; the Monte Carlo passes of a batch can be redone by hand from the seed and
 the batch's number; predicting again gives the same file whatever the number of workers; a kept model
