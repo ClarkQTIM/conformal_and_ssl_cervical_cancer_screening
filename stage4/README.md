@@ -11,8 +11,11 @@ nothing in `main`), so it cannot touch a card. It reads prediction files and not
 ## The gate
 
 **A config that names predictions of `test2` is run only after Chris has approved the analysis plan.**
-The script cannot know whether he has; whoever runs it must. The smoke config reads the smoke
-predictions of `val` (48 images), so it may be run at any time, and its numbers mean nothing.
+The script cannot know whether he has; whoever runs it must. He approved it for the paper's six
+experiments and the test of the central claim on 2026-11-18 (the plan's last section has his words
+and the times). Anything beyond that, the reviewers' additions for example, is written into the plan
+and approved before it is run on `test2`. The smoke config reads the smoke predictions of `val`
+(48 images), so it may be run at any time, and its numbers mean nothing.
 
 ## The files
 
@@ -38,12 +41,17 @@ predictions of `val` (48 images), so it may be run at any time, and its numbers 
 4. **Conformal, in each split:** the score of a class is 1 − its probability. q̂ is the k-th smallest
    score of the true class among the calibration images, k = ⌈(1 − α)(n + 1)⌉; infinite if k > n. A
    class is in an image's set if its score is at most q̂. "marginal" has one q̂ (the paper's version);
-   "class_conditional" has one for each true class. An empty set has length 0.
-5. **Statistics:** from the split's count table, then averaged over the splits. A statistic that does
+   "class_conditional" has one for each true class.
+5. **Empty sets are set aside** (Chris, 2026-11-18). With LAC an image gets an empty set when none of
+   its classes is probable enough, so an empty set marks an unsure image, and it is also the shortest
+   set. Such an image is counted (E5 lists the empty sets of each predicted class; `share_of_empty_sets`
+   gives their share) and is left out of every mean set length and of the tested number of the central
+   claim. If there are any, they are to be looked into.
+6. **Statistics:** from the split's count table, then averaged over the splits. A statistic that does
    not exist in a split (a group with no image) is left out of its average, and the number of splits in
    which it existed is written next to it.
-6. **E1** uses no split and no set: the AUC of a class against the rest, on all images.
-7. **Intervals and tests:** the women are drawn again with replacement, 10,000 times. A woman drawn
+7. **E1** uses no split and no set: the AUC of a class against the rest, on all images.
+8. **Intervals and tests:** the women are drawn again with replacement, 10,000 times. A woman drawn
    twice brings all her images twice, on her side of each split, and everything is computed again, q̂
    included. The interval of a number is the 2.5th to 97.5th percentile of its 10,000 values. A
    comparison is one number minus another; its p-value is two-sided from the same draws. Holm's
@@ -53,25 +61,27 @@ predictions of `val` (48 images), so it may be run at any time, and its numbers 
 up from the k-th smallest whenever there are 19 calibration scores or more. `conformal.py` has it as
 `quantile_as_numpy_higher`, for the comparison with the 2024 code; the experiments do not use it.
 
-## The central claim, and the one setting that is still Chris's to confirm
+## The central claim
 
 Section 9.7 asks whether the prediction set tells wrong predictions from right ones, and whether it
 does so better with SSL. `count_table.py` computes two numbers for that (both 0.5 when the sets tell
 nothing, 1 when they tell everything):
 
-- **`error_detection_by_set_length`:** the chance that a wrong prediction has a longer set than a right
-  one, ties counting half. This is what plan draft 0.5 proposed.
-- **`error_detection_by_sets_of_one`:** a set of exactly one class is read as a decisive answer, every
-  other set as not decisive; the number is the mean of the share of wrong predictions that are not
-  decisive and the share of right predictions that are decisive.
+- **`error_detection_by_length_of_nonempty_sets`, the tested one** (Chris, 2026-11-18): among the
+  images whose set is not empty, the chance that a wrong prediction has a longer set than a right one,
+  ties counting half.
+- **`error_detection_by_sets_of_one`, reported without a test:** every image. A set of exactly one
+  class is read as a decisive answer, every other set, the empty one included, as not decisive; the
+  number is the mean of the share of wrong predictions that are not decisive and the share of right
+  predictions that are decisive.
 
-They differ when sets are empty. With LAC an image gets an empty set when no class is probable enough:
-an empty set marks an unsure image, yet it is the shortest set there is. Read by length, empty sets
-count as the surest. This showed on made-up predictions while this code was written, before any
-prediction of `test2` existed. The config key `tested_statistic_of_the_central_claim` names the one of
-the two that is tested between the arms; the configs here name `error_detection_by_sets_of_one`
-(proposed by the assistant on 2026-11-18; for Chris to confirm before the plan is approved). The other
-one is reported with its interval and without a test.
+The config key `tested_statistic_of_the_central_claim` names the tested one. Reported with them,
+without a test: the share of empty sets, the share of sets of one and the accuracy among them.
+
+How this came about: plan draft 0.5 tested by set length with an empty set counted as length 0. On
+made-up predictions of an accurate network, where unsure images get empty sets, that number fell below
+0.5 although the sets did mark the errors. Chris then decided to set empty sets aside everywhere. All
+of this happened before any model had predicted an image of `test2`.
 
 ## Partial runs
 
@@ -114,7 +124,7 @@ A few seconds. With 48 images there are about ten calibration images in a split,
 infinite and many statistics do not exist: the report is full of `-`. What it shows is that the script
 reads real prediction folders and writes its files.
 
-### 2. The six experiments on `test2` (after the plan is approved, and after the `test2` predictions exist)
+### 2. The six experiments on `test2` (approved on 2026-11-18; after the `test2` predictions exist)
 
 ```bash
 python stage4/six_experiments.py --config configs/stage4_six_experiments_supervised_seed0.json    # the three supervised models

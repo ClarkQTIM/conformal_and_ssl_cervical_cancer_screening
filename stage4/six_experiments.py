@@ -10,7 +10,8 @@ It needs no GPU, and hides the GPUs from itself so that it cannot touch one. It 
 files written by `stage3/predict.py` and nothing else: no image, no network, no input list.
 
 THE GATE. A config that names predictions of `test2` is run only after Chris has approved the
-analysis plan. The script cannot know whether he has; whoever runs it must.
+analysis plan. The script cannot know whether he has; whoever runs it must. (He approved it for
+the six experiments and the test of the central claim on 2026-11-18.)
 
 What the script does, in order
 ------------------------------
@@ -29,7 +30,9 @@ What the script does, in order
      E1                    the AUC of a class against the rest, from all images (no prediction sets);
      E2 to E6, section 9.7 everything `stage4/count_table.py` reads off the count table of each
                            split, averaged over the splits; for the paper's conformal version
-                           ("marginal") and for the class-conditional one.
+                           ("marginal") and for the class-conditional one. Empty prediction sets
+                           are counted and set aside: they enter no mean set length and not the
+                           tested number of the central claim (Chris, 2026-11-18).
 6. Forms the comparisons of each experiment (a comparison is one number minus another), their
    intervals and p-values, and Holm's correction within each family.
 7. Writes, into the output folder named in the config:
@@ -104,13 +107,18 @@ AUC_STATISTIC = "auc_against_the_rest"
 
 # Section 9.7 of the analysis plan asks whether the prediction set tells wrong predictions from right
 # ones. `stage4/count_table.py` has two numbers for that and explains how they differ. ONE of them is
-# tested between the arms; the config says which. Everything else below is reported with its interval
-# and without a test.
-ERROR_DETECTION_STATISTICS = ["error_detection_by_sets_of_one", "error_detection_by_set_length"]
+# tested between the arms; the config says which (Chris, 2026-11-18: the one by the length of
+# non-empty sets). Everything else below is reported with its interval and without a test.
+ERROR_DETECTION_STATISTICS = ["error_detection_by_length_of_nonempty_sets", "error_detection_by_sets_of_one"]
 STATISTICS_OF_THE_CENTRAL_CLAIM = ERROR_DETECTION_STATISTICS + [
-    "share_of_sets_of_one", "accuracy_among_sets_of_one",
+    "share_of_empty_sets", "share_of_sets_of_one", "accuracy_among_sets_of_one",
     "share_of_wrong_without_a_set_of_one", "share_of_right_with_a_set_of_one",
 ]
+
+# The mean set lengths of E2, E3, E4 and E6 are taken over the images whose set is not empty
+# (Chris, 2026-11-18; `stage4/count_table.py` says why).
+MEAN_LENGTH_BY_PREDICTED = "mean_length_of_nonempty_sets_by_predicted"
+MEAN_LENGTH_BY_PREDICTED_AND_TRUE = "mean_length_of_nonempty_sets_by_predicted_and_true"
 
 CONFIG_KEYS = [
     "smoke_test",
@@ -479,7 +487,10 @@ def list_comparisons(config):
         claim  dino minus supervised: how well the prediction set tells wrong predictions from right ones,
                by the one of the two error-detection numbers that the config names as the tested one
         claim_reported_without_a_test   dino minus supervised: the other error-detection number, the share of
-               sets of one, the accuracy among them, and the two shares the first error-detection number is made of
+               empty sets, the share of sets of one, the accuracy among them, and the two shares the
+               error-detection number by sets of one is made of
+
+    Every mean set length is taken over the images whose set is not empty.
     """
     number_of_classes = len(config["class_names"])
     labels_of_experiment_1 = labels_of_classes(config, config["classes_of_experiment_1"])
@@ -505,12 +516,12 @@ def list_comparisons(config):
             for version in KNOWN_VERSIONS:
                 for lower_label in range(number_of_classes):
                     for higher_label in range(lower_label + 1, number_of_classes):
-                        add("E2", True, version, architecture, "mean_length_by_predicted",
+                        add("E2", True, version, architecture, MEAN_LENGTH_BY_PREDICTED,
                             (arm, run_name, higher_label, None), (arm, run_name, lower_label, None))
                 for predicted in labels_of_experiment_4:
                     for true in range(number_of_classes):
                         if true != predicted:
-                            add("E4", True, version, architecture, "mean_length_by_predicted_and_true",
+                            add("E4", True, version, architecture, MEAN_LENGTH_BY_PREDICTED_AND_TRUE,
                                 (arm, run_name, predicted, true), (arm, run_name, predicted, predicted))
 
         # comparisons between the two arms of an architecture
@@ -522,7 +533,7 @@ def list_comparisons(config):
                 ("dino", dino, None, label), ("supervised", supervised, None, label))
         for version in KNOWN_VERSIONS:
             for predicted in range(number_of_classes):
-                add("E6", True, version, architecture, "mean_length_by_predicted",
+                add("E6", True, version, architecture, MEAN_LENGTH_BY_PREDICTED,
                     ("dino", dino, predicted, None), ("supervised", supervised, predicted, None))
             for statistic in STATISTICS_OF_THE_CENTRAL_CLAIM:
                 is_the_tested_one = statistic == config["tested_statistic_of_the_central_claim"]
@@ -808,7 +819,8 @@ def run_analysis(config, git_commit, report_progress=print_progress):
             "q_hat": "the k-th smallest calibration score of the true class, k = ceil((1 - alpha)(n + 1)); infinite if k > n",
             "versions": {MARGINAL: "one q_hat from all calibration images (the paper's)",
                          CLASS_CONDITIONAL: "one q_hat for each true class"},
-            "an_empty_set_counts_as_length": 0,
+            "empty_sets": "counted, and left out of every mean set length and of the tested number of the central claim "
+                          "(Chris, 2026-11-18)",
             "q_hat_over_the_splits": describe_thresholds(runs, thresholds, config),
         },
         "resampling": {

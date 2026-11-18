@@ -122,6 +122,6 @@ def made_up_analysis_config(predictions_folder, output_folder, models, number_of
         "analysis_seed": 0,
         "classes_of_experiment_1": ["Normal", "Severe"],
         "classes_of_experiment_4": ["Normal", "Severe"],
-        "tested_statistic_of_the_central_claim": "error_detection_by_sets_of_one",
+        "tested_statistic_of_the_central_claim": "error_detection_by_length_of_nonempty_sets",
         "output_folder": output_folder,
     }

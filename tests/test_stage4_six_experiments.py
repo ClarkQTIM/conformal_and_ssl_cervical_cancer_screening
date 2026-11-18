@@ -177,30 +177,44 @@ def average_of_what_exists(value_of_each_split):
 
 
 def plain_statistics(images, calibration_women_of_splits, version):
-    """A few statistics of the analysis, split by split and then averaged, in the plainest way."""
+    """A few statistics of the analysis, split by split and then averaged, in the plainest way.
+
+    Empty sets are set aside as the analysis sets them aside: they are counted, and left out of the mean
+    set lengths and of the error detection by length.
+    """
     of_each_split = {name: [] for name in [
-        "mean_length_predicted_0", "mean_length_predicted_2_truly_0", "count_predicted_1_truly_1", "count_predicted_0_length_2",
-        "accuracy_predicted_2_length_1", "share_of_sets_of_one", "accuracy_among_sets_of_one", "by_sets_of_one", "by_set_length"]}
+        "mean_length_predicted_0", "mean_length_predicted_2_truly_0", "count_predicted_1_truly_1", "with_a_set_predicted_1_truly_1",
+        "count_predicted_0_length_2", "accuracy_predicted_2_length_1", "share_of_empty_sets", "share_of_sets_of_one",
+        "accuracy_among_sets_of_one", "by_sets_of_one", "by_length_of_nonempty_sets"]}
     for calibration_women in calibration_women_of_splits:
         evaluated = plain_sets_of_one_split(images, calibration_women, version)
-        lengths_of = lambda keep: [len(in_the_set) for predicted, true, in_the_set in evaluated if keep(predicted, true)]      # noqa: E731
-        of_each_split["mean_length_predicted_0"].append(mean_or_nothing(lengths_of(lambda predicted, true: predicted == 0)))
+        with_a_set = [(predicted, true, in_the_set) for predicted, true, in_the_set in evaluated if len(in_the_set) > 0]
+
+        of_each_split["mean_length_predicted_0"].append(
+            mean_or_nothing([len(in_the_set) for predicted, true, in_the_set in with_a_set if predicted == 0]))
         of_each_split["mean_length_predicted_2_truly_0"].append(
-            mean_or_nothing(lengths_of(lambda predicted, true: predicted == 2 and true == 0)))
-        of_each_split["count_predicted_1_truly_1"].append(len(lengths_of(lambda predicted, true: predicted == 1 and true == 1)))
-        predicted_0_length_2 = [true for predicted, true, in_the_set in evaluated if predicted == 0 and len(in_the_set) == 2]
-        of_each_split["count_predicted_0_length_2"].append(len(predicted_0_length_2))
-        predicted_2_length_1 = [true == 2 for predicted, true, in_the_set in evaluated if predicted == 2 and len(in_the_set) == 1]
-        of_each_split["accuracy_predicted_2_length_1"].append(mean_or_nothing(predicted_2_length_1))
+            mean_or_nothing([len(in_the_set) for predicted, true, in_the_set in with_a_set if predicted == 2 and true == 0]))
+        of_each_split["count_predicted_1_truly_1"].append(sum(1 for predicted, true, in_the_set in evaluated if predicted == 1 and true == 1))
+        of_each_split["with_a_set_predicted_1_truly_1"].append(
+            sum(1 for predicted, true, in_the_set in with_a_set if predicted == 1 and true == 1))
+        of_each_split["count_predicted_0_length_2"].append(
+            sum(1 for predicted, true, in_the_set in evaluated if predicted == 0 and len(in_the_set) == 2))
+        of_each_split["accuracy_predicted_2_length_1"].append(
+            mean_or_nothing([true == 2 for predicted, true, in_the_set in evaluated if predicted == 2 and len(in_the_set) == 1]))
+        of_each_split["share_of_empty_sets"].append((len(evaluated) - len(with_a_set)) / len(evaluated))
         sets_of_one = [predicted == true for predicted, true, in_the_set in evaluated if len(in_the_set) == 1]
         of_each_split["share_of_sets_of_one"].append(len(sets_of_one) / len(evaluated))
         of_each_split["accuracy_among_sets_of_one"].append(mean_or_nothing(sets_of_one))
-        # error detection, with scikit-learn's AUC: is the prediction wrong? against the mark, or against the set length
+
+        # error detection, with scikit-learn's AUC: is the prediction wrong?
+        #   by sets of one: against the mark "not exactly one class", over every image
         is_wrong = [predicted != true for predicted, true, in_the_set in evaluated]
         not_a_set_of_one = [len(in_the_set) != 1 for predicted, true, in_the_set in evaluated]
-        set_length = [len(in_the_set) for predicted, true, in_the_set in evaluated]
         of_each_split["by_sets_of_one"].append(roc_auc_score(is_wrong, not_a_set_of_one) if len(set(is_wrong)) == 2 else None)
-        of_each_split["by_set_length"].append(roc_auc_score(is_wrong, set_length) if len(set(is_wrong)) == 2 else None)
+        #   by length: against the set length, over the images whose set is not empty
+        is_wrong = [predicted != true for predicted, true, in_the_set in with_a_set]
+        set_length = [len(in_the_set) for predicted, true, in_the_set in with_a_set]
+        of_each_split["by_length_of_nonempty_sets"].append(roc_auc_score(is_wrong, set_length) if len(set(is_wrong)) == 2 else None)
     return {name: average_of_what_exists(values) for name, values in of_each_split.items()}
 
 
@@ -216,15 +230,19 @@ def test_reported_values_equal_the_plainest_computation(made_up, run_name, versi
     def same(first, second):
         return (math.isnan(first) and math.isnan(second)) or first == pytest.approx(second, abs=1e-12)
 
-    assert same(reported("mean_length_by_predicted", predicted="Normal"), plain["mean_length_predicted_0"])
-    assert same(reported("mean_length_by_predicted_and_true", predicted="Severe", true="Normal"), plain["mean_length_predicted_2_truly_0"])
+    assert same(reported("mean_length_of_nonempty_sets_by_predicted", predicted="Normal"), plain["mean_length_predicted_0"])
+    assert same(reported("mean_length_of_nonempty_sets_by_predicted_and_true", predicted="Severe", true="Normal"),
+                plain["mean_length_predicted_2_truly_0"])
     assert same(reported("count_by_predicted_and_true", predicted="Indeterminate", true="Indeterminate"), plain["count_predicted_1_truly_1"])
+    assert same(reported("nonempty_sets_by_predicted_and_true", predicted="Indeterminate", true="Indeterminate"),
+                plain["with_a_set_predicted_1_truly_1"])
+    assert same(reported("share_of_empty_sets"), plain["share_of_empty_sets"])
     assert same(reported("count_by_predicted_and_length", predicted="Normal", length=2), plain["count_predicted_0_length_2"])
     assert same(reported("accuracy_by_predicted_and_length", predicted="Severe", length=1), plain["accuracy_predicted_2_length_1"])
     assert same(reported("share_of_sets_of_one"), plain["share_of_sets_of_one"])
     assert same(reported("accuracy_among_sets_of_one"), plain["accuracy_among_sets_of_one"])
     assert same(reported("error_detection_by_sets_of_one"), plain["by_sets_of_one"])
-    assert same(reported("error_detection_by_set_length"), plain["by_set_length"])
+    assert same(reported("error_detection_by_length_of_nonempty_sets"), plain["by_length_of_nonempty_sets"])
 
 
 def test_the_auc_of_experiment_1_equals_scikit_learn_on_all_images(made_up):
@@ -288,11 +306,14 @@ def test_a_draw_equals_the_plainest_computation_on_the_women_it_drew(made_up, ev
         for version in ["marginal", "class_conditional"]:
             plain = plain_statistics(listed, calibration_women_of_each_split(made_up), version)
             of_the_draw = dict(zip(names, draws[(run_name, version)][3]))
-            assert of_the_draw[("mean_length_by_predicted", 0, None, None)] == pytest.approx(plain["mean_length_predicted_0"], abs=1e-12)
+            assert of_the_draw[("mean_length_of_nonempty_sets_by_predicted", 0, None, None)] == pytest.approx(
+                plain["mean_length_predicted_0"], abs=1e-12)
+            assert of_the_draw[("share_of_empty_sets", None, None, None)] == pytest.approx(plain["share_of_empty_sets"], abs=1e-12)
             assert of_the_draw[("count_by_predicted_and_true", 1, 1, None)] == pytest.approx(plain["count_predicted_1_truly_1"], abs=1e-12)
             assert of_the_draw[("share_of_sets_of_one", None, None, None)] == pytest.approx(plain["share_of_sets_of_one"], abs=1e-12)
             assert of_the_draw[("error_detection_by_sets_of_one", None, None, None)] == pytest.approx(plain["by_sets_of_one"], abs=1e-12)
-            assert of_the_draw[("error_detection_by_set_length", None, None, None)] == pytest.approx(plain["by_set_length"], abs=1e-12)
+            assert of_the_draw[("error_detection_by_length_of_nonempty_sets", None, None, None)] == pytest.approx(
+                plain["by_length_of_nonempty_sets"], abs=1e-12)
         # E1 in the same draw
         expected_auc = roc_auc_score([image["label"] == 2 for image in listed], [image["mc_mean"][2] for image in listed])
         assert draws[(run_name, "none")][3][1] == pytest.approx(expected_auc, abs=1e-12)          # position 1: Severe
@@ -313,7 +334,7 @@ def test_intervals_are_the_percentiles_of_the_draws_of_the_same_number(made_up, 
     _images, draws = every_draw
     names = names_of_the_numbers(3)
     for run_name, version, name in [
-        ("resnet50_dino_seed0", "marginal", ("mean_length_by_predicted", 2, None, None)),
+        ("resnet50_dino_seed0", "marginal", ("mean_length_of_nonempty_sets_by_predicted", 2, None, None)),
         ("densenet121_supervised_seed0", "class_conditional", ("count_by_predicted_and_length", 0, None, 1)),
         ("efficientnet_v2_s_supervised_seed0", "marginal", ("error_detection_by_sets_of_one", None, None, None)),
     ]:
@@ -358,7 +379,7 @@ def test_a_partial_run_has_the_comparisons_that_can_be_made_and_says_how_many(ma
         assert len(comparisons_of(made_up, "E4", version)) == 5 * 2 * 2                 # five models x two predicted x two wrong
         assert len(comparisons_of(made_up, "E6", version)) == 2 * 3
         assert len(comparisons_of(made_up, "claim", version)) == 2
-        assert len(comparisons_of(made_up, "claim_reported_without_a_test", version)) == 2 * 5
+        assert len(comparisons_of(made_up, "claim_reported_without_a_test", version)) == 2 * 6
     assert not any(row["architecture"] == "efficientnet_v2_s" for row in made_up["comparisons"] if row["family"] in ["E1", "E6", "claim"])
     families = made_up["record"]["families_for_holms_correction"]
     assert families["E2, marginal"] == {"comparisons_in_this_run": 15, "comparisons_in_the_plan": 18}
@@ -368,16 +389,16 @@ def test_a_partial_run_has_the_comparisons_that_can_be_made_and_says_how_many(ma
 
 
 def test_the_tested_statistic_of_the_central_claim_is_the_one_the_config_names(made_up):
-    assert {row["statistic"] for row in comparisons_of(made_up, "claim")} == {"error_detection_by_sets_of_one"}
+    assert {row["statistic"] for row in comparisons_of(made_up, "claim")} == {"error_detection_by_length_of_nonempty_sets"}
     not_tested = comparisons_of(made_up, "claim_reported_without_a_test")
     assert {row["statistic"] for row in not_tested} == {
-        "error_detection_by_set_length", "share_of_sets_of_one", "accuracy_among_sets_of_one",
+        "error_detection_by_sets_of_one", "share_of_empty_sets", "share_of_sets_of_one", "accuracy_among_sets_of_one",
         "share_of_wrong_without_a_set_of_one", "share_of_right_with_a_set_of_one"}
     assert all(row["tested"] == "no" and row["p_value"] == "" and row["p_value_holm"] == "" for row in not_tested)
-    assert made_up["record"]["central_claim"]["tested_statistic"] == "error_detection_by_sets_of_one"
+    assert made_up["record"]["central_claim"]["tested_statistic"] == "error_detection_by_length_of_nonempty_sets"
 
-    other_way = list_comparisons(dict(made_up["config"], tested_statistic_of_the_central_claim="error_detection_by_set_length"))
-    assert {comparison["statistic"] for comparison in other_way if comparison["family"] == "claim"} == {"error_detection_by_set_length"}
+    other_way = list_comparisons(dict(made_up["config"], tested_statistic_of_the_central_claim="error_detection_by_sets_of_one"))
+    assert {comparison["statistic"] for comparison in other_way if comparison["family"] == "claim"} == {"error_detection_by_sets_of_one"}
 
 
 def test_every_comparison_is_first_minus_second_of_the_numbers_in_the_numbers_file(made_up):
@@ -413,7 +434,7 @@ def test_which_number_is_compared_with_which(made_up):
 def test_p_values_come_from_the_draws_and_holm_s_correction_from_the_family(made_up, every_draw):
     _images, draws = every_draw
     names = names_of_the_numbers(3)
-    position = names.index(("mean_length_by_predicted", 2, None, None))             # predicted Severe
+    position = names.index(("mean_length_of_nonempty_sets_by_predicted", 2, None, None))             # predicted Severe
     difference_in_each_draw = (draws[("resnet50_dino_seed0", "marginal")][:, position]
                                - draws[("resnet50_supervised_seed0", "marginal")][:, position])
     row = [row for row in comparisons_of(made_up, "E6", "marginal")
@@ -459,7 +480,7 @@ def test_two_arms_with_the_same_predictions_differ_by_exactly_nothing(tmp_path):
     config = made_up_analysis_config(predictions_folder, str(tmp_path / "analysis"), models, 4, 20)
     analyse_quietly(config)
     between_the_arms = [row for row in read_csv_rows(tmp_path / "analysis" / "comparisons.csv") if row["first_arm"] != row["second_arm"]]
-    assert len(between_the_arms) == 2 + 2 * (3 + 6)
+    assert len(between_the_arms) == 2 + 2 * (3 + 7)          # E1: 2. For each version: E6 3, and the 7 numbers of the central claim
     for row in between_the_arms:
         if row["difference"] != "nan":
             assert float(row["difference"]) == 0.0 and float(row["interval_low"]) == 0.0 and float(row["interval_high"]) == 0.0
@@ -470,11 +491,11 @@ def test_two_arms_with_the_same_predictions_differ_by_exactly_nothing(tmp_path):
 # --------------------------------------------------------------------------- the files
 
 def test_the_numbers_file_has_every_number_of_every_model_once(made_up):
-    assert len(made_up["numbers"]) == 5 * (2 + 90 + 90)                   # five models: 2 AUCs, 90 numbers for each conformal version
+    assert len(made_up["numbers"]) == 5 * (2 + 103 + 103)                 # five models: 2 AUCs, 103 numbers for each conformal version
     keys = [(row["run_name"], row["conformal_version"], row["statistic"], row["predicted_class"], row["true_class"], row["set_length"])
             for row in made_up["numbers"]]
     assert len(set(keys)) == len(keys)
-    assert made_up["record"]["numbers_written"] == {"numbers.csv": 910, "comparisons.csv": len(made_up["comparisons"])}
+    assert made_up["record"]["numbers_written"] == {"numbers.csv": 1040, "comparisons.csv": len(made_up["comparisons"])}
     for row in made_up["numbers"]:
         if row["conformal_version"] != "none":
             assert 0 <= int(row["splits_in_which_it_existed"]) <= NUMBER_OF_SPLITS
@@ -491,6 +512,21 @@ def test_counts_of_the_evaluation_images_add_up(made_up):
             by_predicted = sum(float(number_of(made_up, run_name, version, "count_by_predicted", predicted=name)["value"])
                                for name in ["Normal", "Indeterminate", "Severe"])
             assert by_predicted == pytest.approx(evaluation_images)
+
+
+def test_the_empty_and_the_non_empty_sets_of_a_predicted_class_add_up_to_its_images(made_up):
+    """Empty sets are counted and set aside: for each predicted class, images = sets that are not empty + empty sets."""
+    for run_name in SHARPNESS:
+        for version in ["marginal", "class_conditional"]:
+            for class_name in ["Normal", "Indeterminate", "Severe"]:
+                images = float(number_of(made_up, run_name, version, "count_by_predicted", predicted=class_name)["value"])
+                with_a_set = float(number_of(made_up, run_name, version, "nonempty_sets_by_predicted", predicted=class_name)["value"])
+                empty = float(number_of(made_up, run_name, version, "count_by_predicted_and_length", predicted=class_name, length=0)["value"])
+                assert images == pytest.approx(with_a_set + empty)
+                by_true_class = sum(
+                    float(number_of(made_up, run_name, version, "nonempty_sets_by_predicted_and_true", predicted=class_name, true=true)["value"])
+                    for true in ["Normal", "Indeterminate", "Severe"])
+                assert by_true_class == pytest.approx(with_a_set)
 
 
 def test_the_thresholds_file_has_one_q_hat_for_every_split_model_version_and_class(made_up):
@@ -556,7 +592,7 @@ def test_nothing_but_the_split_file_names_a_woman_or_an_image(made_up):
 
 def test_what_is_printed_is_counts_and_times_and_no_number_of_the_report(made_up):
     known_beginnings = ["Read the predictions of 5 models: partition test2, ", "  resampling of the women: ",
-                        "Wrote 910 numbers and ", "SHA-256 of splits.csv: ", "Analysis finished in "]
+                        "Wrote 1040 numbers and ", "SHA-256 of splits.csv: ", "Analysis finished in "]
     lines = [line for line in made_up["printed"].split("\n") if line != ""]
     assert len(lines) >= 5
     for line in lines:
@@ -569,11 +605,13 @@ def test_the_report_shows_the_numbers_of_the_files(made_up):
     auc = number_of(made_up, "resnet50_dino_seed0", "none", "auc_against_the_rest", true="Severe")
     expected = f"{float(auc['value']):.3f} [{float(auc['interval_low']):.3f}, {float(auc['interval_high']):.3f}]"
     assert expected in report
-    length = number_of(made_up, "densenet121_supervised_seed0", "class_conditional", "mean_length_by_predicted", predicted="Indeterminate")
+    length = number_of(made_up, "densenet121_supervised_seed0", "class_conditional", "mean_length_of_nonempty_sets_by_predicted",
+                       predicted="Indeterminate")
     assert f"{float(length['value']):.3f} [{float(length['interval_low']):.3f}, {float(length['interval_high']):.3f}]" in report
     for heading in ["E1 (the paper's Table 1)", "E2 (Table 2)", "E3 (Figure 1)", "E4 (Table 3)", "E5 (Figure 2)", "E6 (Table 4)",
                     "The central claim", "CONFORMAL VERSION: marginal", "CONFORMAL VERSION: class_conditional",
-                    "Families for Holm's correction", "TESTED between the arms: error_detection_by_sets_of_one"]:
+                    "Families for Holm's correction", "TESTED between the arms: error_detection_by_length_of_nonempty_sets",
+                    "EMPTY SETS ARE SET ASIDE"]:
         assert heading in report, heading
     assert "Labels: 0 = Normal, 1 = Indeterminate, 2 = Severe." in report
     assert f"(Normal {made_up['record']['as_analysed']['images_by_class']['Normal']}, Indeterminate " in report
@@ -666,10 +704,13 @@ def test_too_few_calibration_images_give_infinite_thresholds_and_sets_of_every_c
     q_hat = record["conformal"]["q_hat_over_the_splits"]["resnet50_supervised_seed0, marginal, Normal"]
     assert q_hat == {"smallest": None, "mean_of_the_finite_ones": None, "largest_finite": None, "splits_in_which_it_was_infinite": 4}
     numbers = read_csv_rows(tmp_path / "analysis" / "numbers.csv")
-    lengths = [float(row["value"]) for row in numbers if row["statistic"] == "mean_length_by_predicted" and row["value"] != "nan"]
+    lengths = [float(row["value"]) for row in numbers
+               if row["statistic"] == "mean_length_of_nonempty_sets_by_predicted" and row["value"] != "nan"]
     assert len(lengths) > 0 and set(lengths) == {3.0}
-    by_set_length = [row for row in numbers if row["statistic"] == "error_detection_by_set_length" and row["conformal_version"] == "marginal"]
-    assert float(by_set_length[0]["value"]) == 0.5                          # every set has three classes: length says nothing
+    by_length = [row for row in numbers
+                 if row["statistic"] == "error_detection_by_length_of_nonempty_sets" and row["conformal_version"] == "marginal"]
+    assert float(by_length[0]["value"]) == 0.5                              # every set has three classes: length says nothing
+    assert {float(row["value"]) for row in numbers if row["statistic"] == "share_of_empty_sets"} == {0.0}
 
 
 # --------------------------------------------------------------------------- inputs that are refused

@@ -85,27 +85,30 @@ def test_a_weight_of_zero_is_the_image_left_out():
 def test_statistics_of_the_nine_images():
     statistics = statistics_of_tables(table_of_the_nine_images())
 
-    # E2 and E6. Predicted 0: A to E, lengths 1 + 1 + 2 + 2 + 3 = 9 over 5 images. Predicted 1: H alone, length 0.
+    # E2 and E6. Predicted 0: A to E, none with an empty set, lengths 1 + 1 + 2 + 2 + 3 = 9 over 5 images.
+    # Predicted 1: H alone, and its set is empty, so no set is left to take a mean over.
     # Predicted 2: F, G, I, lengths 1 + 2 + 1 = 4 over 3 images.
     assert statistics["count_by_predicted"].tolist() == [5, 1, 3]
-    assert same(statistics["mean_length_by_predicted"], [9 / 5, 0, 4 / 3])
+    assert statistics["nonempty_sets_by_predicted"].tolist() == [5, 0, 3]
+    assert same(statistics["mean_length_of_nonempty_sets_by_predicted"], [9 / 5, NOT_A_NUMBER, 4 / 3])
 
     # E3 and E4. Predicted 0 and truly 0: A, B, C, lengths 1 + 1 + 2 = 4 over 3 images.
     assert statistics["count_by_predicted_and_true"].tolist() == [[3, 1, 1], [0, 1, 0], [1, 1, 1]]
-    assert same(statistics["mean_length_by_predicted_and_true"], [
+    assert statistics["nonempty_sets_by_predicted_and_true"].tolist() == [[3, 1, 1], [0, 0, 0], [1, 1, 1]]
+    assert same(statistics["mean_length_of_nonempty_sets_by_predicted_and_true"], [
         [4 / 3, 2, 3],
-        [NOT_A_NUMBER, 0, NOT_A_NUMBER],          # no image predicted 1 is truly 0 or truly 2
+        [NOT_A_NUMBER, NOT_A_NUMBER, NOT_A_NUMBER],          # the one image predicted 1 has an empty set
         [2, 1, 1],
     ])
 
-    # E5. Columns: set lengths 0, 1, 2, 3.
+    # E5. Columns: set lengths 0, 1, 2, 3. The empty set of H is counted here, in the column for length 0.
     assert statistics["count_by_predicted_and_length"].tolist() == [[0, 2, 2, 1], [1, 0, 0, 0], [0, 2, 1, 0]]
     share = statistics["share_of_true_by_predicted_and_length"]
     assert same(share[0, :, 1], [1, 0, 0])            # predicted 0 with length 1: A and B, both truly 0
     assert same(share[0, :, 2], [0.5, 0.5, 0])        # predicted 0 with length 2: C (truly 0) and D (truly 1)
     assert same(share[0, :, 3], [0, 0, 1])            # predicted 0 with length 3: E (truly 2)
     assert np.isnan(share[0, :, 0]).all()             # no image predicted 0 has an empty set
-    assert same(share[1, :, 0], [0, 1, 0])            # predicted 1 with length 0: H (truly 1)
+    assert same(share[1, :, 0], [0, 1, 0])            # predicted 1 with an empty set: H (truly 1)
     assert same(share[2, :, 1], [0, 0.5, 0.5])        # predicted 2 with length 1: F (truly 2) and I (truly 1)
     assert same(share[2, :, 2], [1, 0, 0])            # predicted 2 with length 2: G (truly 0)
     assert same(statistics["accuracy_by_predicted_and_length"], [
@@ -114,19 +117,31 @@ def test_statistics_of_the_nine_images():
         [NOT_A_NUMBER, 0.5, 0, NOT_A_NUMBER],
     ])
 
-    # Section 9.7. Sets of exactly one class: A, B, F, I, four of nine; of these A, B and F are predicted correctly.
+    # Section 9.7. One empty set of nine (H). Sets of exactly one class: A, B, F, I, four of nine; of
+    # these A, B and F are predicted correctly.
+    assert statistics["share_of_empty_sets"] == pytest.approx(1 / 9)
     assert statistics["share_of_sets_of_one"] == pytest.approx(4 / 9)
     assert statistics["accuracy_among_sets_of_one"] == pytest.approx(3 / 4)
-    # Error detection by sets of one. Of the four wrong ones, D, E and G have a set that is not exactly one
-    # class: 3 of 4. Of the five right ones, A, B and F have a set of exactly one class (C has two, H none): 3 of 5.
+    # Error detection by the length of non-empty sets. H is left out. Wrong: D (2), E (3), G (2), I (1).
+    # Right: A (1), B (1), C (2), F (1). 4 x 4 = 16 pairs.
+    #   D (2): longer than A, B, F, equal to C: 3.5      E (3): longer than all four: 4
+    #   G (2): 3.5                                       I (1): equal to A, B, F: 1.5
+    # 12.5 of 16.
+    assert statistics["error_detection_by_length_of_nonempty_sets"] == pytest.approx(12.5 / 16)
+    # Error detection by sets of one, every image. Of the four wrong ones, D, E and G have a set that is not exactly
+    # one class: 3 of 4. Of the five right ones, A, B and F have a set of exactly one class (C has two, H none): 3 of 5.
     assert statistics["share_of_wrong_without_a_set_of_one"] == pytest.approx(3 / 4)
     assert statistics["share_of_right_with_a_set_of_one"] == pytest.approx(3 / 5)
     assert statistics["error_detection_by_sets_of_one"] == pytest.approx((3 / 4 + 3 / 5) / 2)
-    # Error detection by set length: 4 wrong x 5 right = 20 pairs. Right lengths: 1, 1, 2, 1, 0.
-    #   D (2): longer than four of them, equal to one: 4.5      E (3): longer than all five: 5
-    #   G (2): 4.5                                              I (1): longer than one, equal to three: 2.5
-    # 16.5 of 20.
-    assert statistics["error_detection_by_set_length"] == pytest.approx(16.5 / 20)
+
+
+def test_error_detection_by_length_is_scikit_learn_s_auc_of_the_set_length_among_the_non_empty_sets():
+    from sklearn.metrics import roc_auc_score
+    has_a_set = [length > 0 for length in NINE_LENGTHS]
+    is_wrong = [predicted != true for predicted, true, kept in zip(NINE_PREDICTED, NINE_TRUE, has_a_set) if kept]
+    lengths = [length for length, kept in zip(NINE_LENGTHS, has_a_set) if kept]
+    statistics = statistics_of_tables(table_of_the_nine_images())
+    assert statistics["error_detection_by_length_of_nonempty_sets"] == pytest.approx(roc_auc_score(is_wrong, lengths))
 
 
 def test_error_detection_by_sets_of_one_is_the_chance_that_a_wrong_one_is_marked_and_a_right_one_is_not():
@@ -140,16 +155,35 @@ def test_error_detection_by_sets_of_one_is_the_chance_that_a_wrong_one_is_marked
     assert statistics["error_detection_by_sets_of_one"] == pytest.approx(13.5 / 20)
 
 
-def test_an_empty_set_is_read_differently_by_the_two_error_detection_numbers():
+def test_an_image_with_an_empty_set_changes_no_mean_set_length_and_not_the_tested_number():
+    """The rule of 2026-11-18: empty sets are counted and set aside. The nine images with three more images
+    that have empty sets (one predicted rightly, two wrongly) must give the same mean set lengths and the
+    same error detection by length as the nine alone, and the empty sets must show in the counts."""
+    nine = statistics_of_tables(table_of_the_nine_images())
+    with_three_empty_sets = statistics_of_tables(count_table(
+        NINE_PREDICTED + [0, 0, 2], NINE_TRUE + [0, 1, 0], NINE_LENGTHS + [0, 0, 0], np.ones(12), 3))
+    for name in ["mean_length_of_nonempty_sets_by_predicted", "mean_length_of_nonempty_sets_by_predicted_and_true",
+                 "nonempty_sets_by_predicted", "nonempty_sets_by_predicted_and_true", "error_detection_by_length_of_nonempty_sets"]:
+        assert same(with_three_empty_sets[name], nine[name]), name
+    assert with_three_empty_sets["count_by_predicted"].tolist() == [7, 1, 4]
+    assert with_three_empty_sets["count_by_predicted_and_length"][:, 0].tolist() == [2, 1, 1]
+    assert with_three_empty_sets["share_of_empty_sets"] == pytest.approx(4 / 12)
+    # the number by sets of one takes every image, so it does change: the two wrong ones with empty sets are "not decisive"
+    assert with_three_empty_sets["share_of_wrong_without_a_set_of_one"] == pytest.approx(5 / 6)
+    assert with_three_empty_sets["share_of_right_with_a_set_of_one"] == pytest.approx(3 / 6)
+
+
+def test_empty_sets_of_wrong_predictions_are_left_out_of_one_number_and_marked_by_the_other():
     """Two wrong predictions with empty sets, two right ones with sets of one class.
 
-    By set length the wrong ones have the SHORTER sets, so the number is 0, as if set length pointed
-    the wrong way. By sets of one, both wrong ones are "not decisive" and both right ones decisive: 1.
+    By the length of non-empty sets nothing can be said: no wrong prediction has a set. By sets of one,
+    both wrong ones are "not decisive" and both right ones decisive: 1.
     """
     table = count_table(predicted=[0, 0, 1, 2], labels=[1, 2, 1, 2], lengths=[0, 0, 1, 1], weights=np.ones(4), number_of_classes=3)
     statistics = statistics_of_tables(table)
-    assert statistics["error_detection_by_set_length"] == 0.0
+    assert math.isnan(statistics["error_detection_by_length_of_nonempty_sets"])
     assert statistics["error_detection_by_sets_of_one"] == 1.0
+    assert statistics["share_of_empty_sets"] == 0.5
 
 
 def test_without_empty_sets_and_without_sets_of_three_the_two_error_detection_numbers_agree():
@@ -157,7 +191,8 @@ def test_without_empty_sets_and_without_sets_of_three_the_two_error_detection_nu
     table = count_table(predicted=[0, 0, 0, 1, 2, 2], labels=[0, 1, 0, 1, 0, 2], lengths=[1, 2, 2, 1, 1, 2],
                         weights=np.ones(6), number_of_classes=3)
     statistics = statistics_of_tables(table)
-    assert statistics["error_detection_by_set_length"] == pytest.approx(statistics["error_detection_by_sets_of_one"])
+    assert statistics["error_detection_by_length_of_nonempty_sets"] == pytest.approx(statistics["error_detection_by_sets_of_one"])
+    assert statistics["share_of_empty_sets"] == 0.0
 
 
 def test_the_shares_of_the_true_classes_add_up_to_one_where_there_are_images():
@@ -171,13 +206,13 @@ def test_the_shares_of_the_true_classes_add_up_to_one_where_there_are_images():
 def test_error_detection_is_one_half_when_the_sets_say_nothing_and_one_when_they_say_everything():
     # predicted 0, 0, 1, 2 and truly 0, 1, 1, 0: the first and third are right, the second and fourth wrong
     every_set_has_two_classes = statistics_of_tables(count_table([0, 0, 1, 2], [0, 1, 1, 0], [2, 2, 2, 2], np.ones(4), 3))
-    assert every_set_has_two_classes["error_detection_by_set_length"] == 0.5
+    assert every_set_has_two_classes["error_detection_by_length_of_nonempty_sets"] == 0.5
     assert every_set_has_two_classes["error_detection_by_sets_of_one"] == 0.5
     wrong_ones_are_longer = statistics_of_tables(count_table([0, 0, 1, 2], [0, 1, 1, 0], [1, 2, 1, 3], np.ones(4), 3))
-    assert wrong_ones_are_longer["error_detection_by_set_length"] == 1.0
+    assert wrong_ones_are_longer["error_detection_by_length_of_nonempty_sets"] == 1.0
     assert wrong_ones_are_longer["error_detection_by_sets_of_one"] == 1.0
     wrong_ones_are_shorter = statistics_of_tables(count_table([0, 0, 1, 2], [0, 1, 1, 0], [2, 1, 3, 1], np.ones(4), 3))
-    assert wrong_ones_are_shorter["error_detection_by_set_length"] == 0.0
+    assert wrong_ones_are_shorter["error_detection_by_length_of_nonempty_sets"] == 0.0
     assert wrong_ones_are_shorter["error_detection_by_sets_of_one"] == 0.0
 
 
@@ -185,7 +220,7 @@ def test_error_detection_does_not_exist_without_a_wrong_or_without_a_right_predi
     all_right = statistics_of_tables(count_table([0, 1], [0, 1], [1, 2], np.ones(2), 3))
     all_wrong = statistics_of_tables(count_table([0, 1], [1, 0], [1, 2], np.ones(2), 3))
     for statistics in [all_right, all_wrong]:
-        assert math.isnan(statistics["error_detection_by_set_length"])
+        assert math.isnan(statistics["error_detection_by_length_of_nonempty_sets"])
         assert math.isnan(statistics["error_detection_by_sets_of_one"])
     assert all_right["share_of_right_with_a_set_of_one"] == 0.5 and math.isnan(all_right["share_of_wrong_without_a_set_of_one"])
     assert all_wrong["share_of_wrong_without_a_set_of_one"] == 0.5 and math.isnan(all_wrong["share_of_right_with_a_set_of_one"])
@@ -362,12 +397,13 @@ def test_weights_give_the_same_tables_as_listing_the_images_that_many_times():
 
 def test_a_split_in_which_a_statistic_does_not_exist_is_left_out_of_its_average():
     statistics_of_three_splits = {
-        "mean_length_by_predicted": np.array([[1.0, 2.0, NOT_A_NUMBER], [3.0, NOT_A_NUMBER, NOT_A_NUMBER], [2.0, 3.0, NOT_A_NUMBER]]),
+        "mean_length_of_nonempty_sets_by_predicted": np.array(
+            [[1.0, 2.0, NOT_A_NUMBER], [3.0, NOT_A_NUMBER, NOT_A_NUMBER], [2.0, 3.0, NOT_A_NUMBER]]),
         "share_of_sets_of_one": np.array([0.5, 0.25, 0.75]),
     }
     averages, existed = average_over_splits(statistics_of_three_splits)
-    assert same(averages["mean_length_by_predicted"], [2.0, 2.5, NOT_A_NUMBER])
-    assert existed["mean_length_by_predicted"].tolist() == [3, 2, 0]
+    assert same(averages["mean_length_of_nonempty_sets_by_predicted"], [2.0, 2.5, NOT_A_NUMBER])
+    assert existed["mean_length_of_nonempty_sets_by_predicted"].tolist() == [3, 2, 0]
     assert averages["share_of_sets_of_one"] == 0.5
     assert existed["share_of_sets_of_one"] == 3
 
@@ -382,12 +418,12 @@ def test_counts_are_averaged_like_everything_else():
 
 # --------------------------------------------------------------------------- one row of named numbers
 
-def test_there_are_90_named_numbers_for_three_classes_and_no_name_twice():
+def test_there_are_103_named_numbers_for_three_classes_and_no_name_twice():
     names = names_of_the_numbers(3)
-    assert len(names) == 3 + 3 + 9 + 9 + 12 + 36 + 12 + 6
+    assert len(names) == 3 * 3 + 3 * 9 + 12 + 36 + 12 + 7
     assert len(set(names)) == len(names)
     assert names[0] == ("count_by_predicted", 0, None, None)
-    assert names[-1] == ("error_detection_by_set_length", None, None, None)
+    assert names[-1] == ("error_detection_by_sets_of_one", None, None, None)
 
 
 def test_the_axes_listed_for_each_statistic_are_the_axes_it_has():
@@ -405,13 +441,14 @@ def test_each_number_of_the_row_is_the_one_its_name_says():
     assert len(row) == len(names)
     number = dict(zip(names, row))
     assert number[("count_by_predicted", 2, None, None)] == 3
-    assert number[("mean_length_by_predicted_and_true", 0, 2, None)] == 3                     # image E
-    assert number[("mean_length_by_predicted_and_true", 2, 0, None)] == 2                     # image G
+    assert number[("mean_length_of_nonempty_sets_by_predicted_and_true", 0, 2, None)] == 3    # image E
+    assert number[("mean_length_of_nonempty_sets_by_predicted_and_true", 2, 0, None)] == 2    # image G
+    assert number[("nonempty_sets_by_predicted", 1, None, None)] == 0                         # H's set is empty
     assert number[("count_by_predicted_and_length", 0, None, 3)] == 1                         # image E
     assert number[("share_of_true_by_predicted_and_length", 2, 1, 1)] == 0.5                  # I, of F and I
     assert number[("share_of_true_by_predicted_and_length", 0, 1, 2)] == 0.5                  # D, of C and D
     assert number[("accuracy_by_predicted_and_length", 0, None, 2)] == 0.5                    # C, of C and D
-    assert number[("error_detection_by_set_length", None, None, None)] == pytest.approx(16.5 / 20)
+    assert number[("error_detection_by_length_of_nonempty_sets", None, None, None)] == pytest.approx(12.5 / 16)
     assert number[("error_detection_by_sets_of_one", None, None, None)] == pytest.approx(13.5 / 20)
     # and every number of every statistic, against the arrays themselves
     for (statistic, predicted, true, length), value in number.items():

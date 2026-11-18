@@ -32,8 +32,9 @@ Which of the two the 2024 analysis used is checked in the legacy run (analysis p
 If k is larger than n (with alpha = 0.10: fewer than 9 calibration scores) no score is large
 enough, q_hat is infinite and every class is in every set.
 
-An empty set is possible: when even the most probable class has a score above q_hat. It counts
-as a set of length 0 (Chris, 2026-11-18).
+An empty set is possible: when even the most probable class has a score above q_hat. Its length
+is 0. What the analysis does with empty sets is decided in `stage4/count_table.py`: they are
+counted and set aside (Chris, 2026-11-18).
 
 The class-conditional version
 -----------------------------

@@ -15,6 +15,8 @@ How to read the tables
     0.812 [0.790, 0.833]    a value and its 95 % interval (resampling of the women)
     images                  the number of evaluation images, averaged over the splits
     -                       does not exist: there was no such image in any split
+    non-empty set           a prediction set with one, two or three classes. Empty sets are
+                            counted (E5, set length 0) and left out of every mean set length
     p, p (Holm)             the two-sided p-value of a difference, before and after Holm's
                             correction within the family named above the table
 """
@@ -140,7 +142,8 @@ def lines_of_the_top(record, config):
         f"    calibration images in a split: {calibration_images['smallest']} to {calibration_images['largest']}, "
         f"mean {calibration_images['mean']:.1f}",
         f"Conformal: LAC, alpha = {record['conformal']['alpha']}; q_hat is {record['conformal']['q_hat']}.",
-        "    An empty set counts as a set of length 0.",
+        "    EMPTY SETS ARE SET ASIDE: they are counted (E5, set length 0; and the share of empty sets under the central claim)",
+        "    and left out of every mean set length and of the tested number of the central claim.",
         f"Intervals and p-values: {record['resampling']['draws']} resamplings of the women (analysis seed "
         f"{record['resampling']['analysis_seed']}).",
         "How to read the tables: see the top of stage4/report.py.",
@@ -190,16 +193,18 @@ def lines_of_the_thresholds(record, config, version):
 
 
 def lines_of_experiment_2(record, config, numbers, comparisons, version):
-    lines = heading("E2 (Table 2). Mean set length by predicted class")
+    lines = heading("E2 (Table 2). Mean set length by predicted class, over the sets that are not empty")
     rows = []
     for model in record["models"]:
         for class_name in config["class_names"]:
             wanted = {"conformal_version": version, "run_name": model["run_name"], "predicted_class": class_name}
             images = the_row_where(numbers, statistic="count_by_predicted", **wanted)
-            mean_length = the_row_where(numbers, statistic="mean_length_by_predicted", **wanted)
+            with_a_set = the_row_where(numbers, statistic="nonempty_sets_by_predicted", **wanted)
+            mean_length = the_row_where(numbers, statistic="mean_length_of_nonempty_sets_by_predicted", **wanted)
             rows.append([model["architecture"], model["arm"], class_name, rounded(images["value"], 1),
-                         with_interval(mean_length, "value", 3)])
-    lines += lay_out(["architecture", "arm", "predicted", "images", "mean set length [95% interval]"], rows)
+                         rounded(with_a_set["value"], 1), with_interval(mean_length, "value", 3)])
+    lines += lay_out(["architecture", "arm", "predicted", "images", "of them with a non-empty set",
+                      "mean set length of those [95% interval]"], rows)
 
     lines += ["", "    one predicted class minus another (family E2):"]
     rows = [[comparison["architecture"], comparison["first_arm"], comparison["first_predicted_class"],
@@ -210,23 +215,26 @@ def lines_of_experiment_2(record, config, numbers, comparisons, version):
 
 
 def lines_of_experiment_3(record, config, numbers, version):
-    lines = heading("E3 (Figure 1). Mean set length by predicted class and true class")
+    lines = heading("E3 (Figure 1). Mean set length by predicted class and true class, over the sets that are not empty")
     rows = []
     for model in record["models"]:
         for predicted in config["class_names"]:
             for true in config["class_names"]:
                 wanted = {"conformal_version": version, "run_name": model["run_name"], "predicted_class": predicted, "true_class": true}
                 images = the_row_where(numbers, statistic="count_by_predicted_and_true", **wanted)
-                mean_length = the_row_where(numbers, statistic="mean_length_by_predicted_and_true", **wanted)
+                with_a_set = the_row_where(numbers, statistic="nonempty_sets_by_predicted_and_true", **wanted)
+                mean_length = the_row_where(numbers, statistic="mean_length_of_nonempty_sets_by_predicted_and_true", **wanted)
                 rows.append([model["architecture"], model["arm"], predicted, true, rounded(images["value"], 1),
-                             with_interval(mean_length, "value", 3), mean_length["splits_in_which_it_existed"]])
-    lines += lay_out(["architecture", "arm", "predicted", "truly", "images", "mean set length [95% interval]",
-                      "splits in which it existed"], rows)
+                             rounded(with_a_set["value"], 1), with_interval(mean_length, "value", 3),
+                             mean_length["splits_in_which_it_existed"]])
+    lines += lay_out(["architecture", "arm", "predicted", "truly", "images", "of them with a non-empty set",
+                      "mean set length of those [95% interval]", "splits in which it existed"], rows)
     return lines
 
 
 def lines_of_experiment_4(config, comparisons, version):
-    lines = heading("E4 (Table 3). Within a predicted class: mean set length of a wrong true class minus the correct one (family E4)")
+    lines = heading("E4 (Table 3). Within a predicted class: mean set length of a wrong true class minus the correct one, "
+                    "over the sets that are not empty (family E4)")
     rows = [[comparison["architecture"], comparison["first_arm"], comparison["first_predicted_class"], comparison["first_true_class"],
              rounded(comparison["first_value"], 3), rounded(comparison["second_value"], 3),
              with_interval(comparison, "difference", 3), rounded(comparison["p_value"], 4), rounded(comparison["p_value_holm"], 4),
@@ -238,7 +246,8 @@ def lines_of_experiment_4(config, comparisons, version):
 
 
 def lines_of_experiment_5(record, config, numbers, version):
-    lines = heading("E5 (Figure 2). Within a predicted class, by set length: images, their true classes, and accuracy")
+    lines = heading("E5 (Figure 2). Within a predicted class, by set length: images, their true classes, and accuracy "
+                    "(set length 0: the empty sets)")
     rows = []
     for model in record["models"]:
         for predicted in config["class_names"]:
@@ -258,7 +267,8 @@ def lines_of_experiment_5(record, config, numbers, version):
 
 
 def lines_of_experiment_6(comparisons, version):
-    lines = heading("E6 (Table 4). Mean set length by predicted class: dino minus supervised (family E6)")
+    lines = heading("E6 (Table 4). Mean set length by predicted class, over the sets that are not empty: "
+                    "dino minus supervised (family E6)")
     rows = [[comparison["architecture"], comparison["first_predicted_class"]] + comparison_cells(comparison)
             for comparison in rows_where(comparisons, family="E6", conformal_version=version)]
     lines += lay_out(["architecture", "predicted", "supervised", "dino", "difference [95% interval]", "p", "p (Holm)"], rows)
@@ -269,11 +279,11 @@ def lines_of_the_central_claim(record, numbers, comparisons, version):
     tested = record["central_claim"]["tested_statistic"]
     lines = heading("The central claim (plan, section 9.7). Does the prediction set tell wrong predictions from right ones?")
     lines += [
-        "    error detection by sets of one: a set of exactly one class is read as a decisive answer, every other set (empty,",
-        "        two or three classes) as not decisive. The number is the mean of two shares: of the wrong predictions, the",
-        "        share that is not decisive; of the right predictions, the share that is decisive.",
-        "    error detection by set length: the chance that a wrong prediction has a longer set than a right one, ties",
-        "        counting half. An empty set counts as the shortest, although it marks an unsure image.",
+        "    error detection by the length of non-empty sets: among the images whose set is not empty, the chance that a",
+        "        wrong prediction has a longer set than a right one, ties counting half.",
+        "    error detection by sets of one: every image. A set of exactly one class is read as a decisive answer, every",
+        "        other set (empty, two or three classes) as not decisive. The number is the mean of two shares: of the wrong",
+        "        predictions, the share that is not decisive; of the right predictions, the share that is decisive.",
         "    For both, 0.5 means the sets say nothing about whether a prediction is right, and 1 that they say everything.",
         f"    TESTED between the arms: {tested}. Everything else is reported without a test.",
         "",
@@ -287,11 +297,12 @@ def lines_of_the_central_claim(record, numbers, comparisons, version):
                 with_interval(the_row_where(numbers, statistic=statistic, **wanted), "value", 3) for statistic in statistics])
         return lay_out(["architecture", "arm"] + headers, rows)
 
-    lines += table_of(["error_detection_by_sets_of_one", "error_detection_by_set_length"],
-                      ["error detection by sets of one [95% interval]", "error detection by set length [95% interval]"])
+    lines += table_of(["error_detection_by_length_of_nonempty_sets", "error_detection_by_sets_of_one"],
+                      ["error detection by the length of non-empty sets [95% interval]", "error detection by sets of one [95% interval]"])
     lines.append("")
-    lines += table_of(["share_of_sets_of_one", "accuracy_among_sets_of_one"],
-                      ["share of sets of one [95% interval]", "accuracy among sets of one [95% interval]"])
+    lines += table_of(["share_of_empty_sets", "share_of_sets_of_one", "accuracy_among_sets_of_one"],
+                      ["share of empty sets [95% interval]", "share of sets of one [95% interval]",
+                       "accuracy among sets of one [95% interval]"])
     lines.append("")
     lines += table_of(["share_of_wrong_without_a_set_of_one", "share_of_right_with_a_set_of_one"],
                       ["of the wrong: share without a set of one [95% interval]", "of the right: share with a set of one [95% interval]"])

@@ -39,6 +39,6 @@
     "Normal",
     "Severe"
   ],
-  "tested_statistic_of_the_central_claim": "error_detection_by_sets_of_one",
+  "tested_statistic_of_the_central_claim": "error_detection_by_length_of_nonempty_sets",
   "output_folder": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage4/smoke_test_val"
 }
