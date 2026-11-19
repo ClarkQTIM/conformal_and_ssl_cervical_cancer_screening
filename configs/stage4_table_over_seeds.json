@@ -1,0 +1,10 @@
+{
+  "analysis_folder_of_each_seed": {
+    "0": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage4/six_experiments_seed0",
+    "1": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage4/six_experiments_seed1",
+    "2": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage4/six_experiments_seed2",
+    "3": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage4/six_experiments_seed3",
+    "4": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage4/six_experiments_seed4"
+  },
+  "output_folder": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage4/table_over_seeds"
+}

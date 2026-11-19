@@ -27,6 +27,7 @@ and approved before it is run on `test2`. The smoke config reads the smoke predi
 | `resampling.py` | The weights of one resampling of the women, the percentile interval, the two-sided p-value, Holm's correction, the AUC with weights (E1) |
 | `six_experiments.py` | Reads and checks the prediction files, puts the above together, forms the comparisons and writes the output folder |
 | `report.py` | Lays `numbers.csv` and `comparisons.csv` out as `report.txt`. It computes nothing |
+| `table_over_seeds.py` | Reads the finished analyses of several training seeds and puts their comparisons between the two arms side by side, with mean and standard deviation over the seeds (plan, section 9.8). Descriptive: no test |
 
 ## How a number comes about
 
@@ -135,6 +136,43 @@ One core, and about 80 to 100 seconds for each model and conformal version (meas
 made-up predictions of the size of `test2`): some 10 minutes for three models and 20 for six, if a
 core is free. It prints how far it is every 500 resamplings.
 
+### 3. Seeds 1 to 4, the cut boxes, and the table over the seeds (plan, section 9.8)
+
+Seed 0 is the primary analysis. The same analysis is run on the six models of each other seed, and once
+more on the seed 0 models without the 21 images whose box was cut:
+
+```bash
+python stage4/six_experiments.py --config configs/stage4_six_experiments_seed1.json     # and seed2, seed3, seed4
+python stage4/six_experiments.py --config configs/stage4_six_experiments_seed0_without_cut_boxes.json
+python stage4/table_over_seeds.py --config configs/stage4_table_over_seeds.json          # when all five seeds are analysed
+```
+
+The configs of seeds 1 to 4 are the seed 0 config with the runs of their seed and another output folder;
+a test checks that nothing else differs. Every analysis draws the same splits, because the splits depend
+on the analysis seed and the women of `test2` only; `table_over_seeds.py` refuses analyses whose split
+files differ.
+
+`table_over_seeds.py` takes every comparison of SSL against supervised (E1, E6, the central claim and
+the numbers reported with it) from each seed's `comparisons.csv` and writes, for each, the difference at
+every seed, its mean and standard deviation over the seeds (dividing by the number of seeds less one),
+in how many seeds it is positive, and in how many that seed's own corrected test is below 0.05. It
+computes no test and no interval over the seeds. It writes `table_over_seeds.csv` (all digits, with each
+arm's value, interval and p-values at each seed), `table_over_seeds.txt` (for reading; means and shares
+only) and `table_record.json`.
+
+**All of it without a person at the keyboard:** `launch/stage4_after_the_runs_of_seeds_1_to_4.sh`,
+started once on `ophlslcec08` from a clean clone. It starts the analysis without the cut boxes; waits for
+the 24 runs of seeds 1 to 4 (they may train on other servers) and makes the `test2` prediction of each
+as it finishes, at most four at once on card 1; then runs the four analyses side by side; then the
+table. It starts no training run, removes and overwrites nothing, and stops with a line that says why
+if a step fails. Where each step stands is read from its log and from an `.exit_status` file written
+next to the log when the step's process ends, so the script can be started again after a stop. The top
+of the script says all of this in full.
+
+```bash
+nohup launch/stage4_after_the_runs_of_seeds_1_to_4.sh > /scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage4/logs/after_the_runs_of_seeds_1_to_4.log 2>&1 &
+```
+
 ## Tests
 
 `tests/test_stage4_conformal.py`, `test_stage4_splits.py`, `test_stage4_count_table.py`,
@@ -155,11 +193,16 @@ probabilities (`tests/made_up_predictions.py`). Among them:
 - prediction files that were changed, that are of another run, partition or input list, or that do not
   hold the same images, labels and women, are refused before anything is written.
 
+`tests/test_stage4_table_over_seeds.py` (22 tests): mean and standard deviation on numbers small enough to
+check by hand; tiny analysis folders written by hand, to show what the table reads, copies digit for
+digit, and refuses (other settings, other splits, runs of another seed, a missing comparison, a smoke
+test); two real analyses of made-up predictions put into one table and compared with their files; and the
+committed configs of seeds 1 to 4 against the seed 0 config. The launch script has no test in the suite;
+it was rehearsed against a mock of the server's folders (see the commit message).
+
 ## Not here yet
 
 - The legacy check (plan, section 9.9): the paper's Tables 1 to 4 from the 2024 prediction files with
   the 2024 split and tests. It needs the audit's code.
 - The reviewers' additions (section 9.10), which come after the six experiments are reported.
-- The table over the five training seeds (section 9.8). Each seed can be analysed with a config of its
-  own already; the table that puts them together is not written.
 - LaTeX tables and figures made from `numbers.csv` and `comparisons.csv`.
