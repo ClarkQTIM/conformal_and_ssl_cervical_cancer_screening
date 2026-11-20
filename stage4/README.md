@@ -13,9 +13,11 @@ nothing in `main`), so it cannot touch a card. It reads prediction files and not
 **A config that names predictions of `test2` is run only after Chris has approved the analysis plan.**
 The script cannot know whether he has; whoever runs it must. He approved it for the paper's six
 experiments and the test of the central claim on 2026-11-18 (the plan's last section has his words
-and the times). Anything beyond that, the reviewers' additions for example, is written into the plan
-and approved before it is run on `test2`. The smoke config reads the smoke predictions of `val`
-(48 images), so it may be run at any time, and its numbers mean nothing.
+and the times). Anything beyond that is written into the plan and approved before it is run on `test2`:
+the reviewers' additions (`reviewer_additions.py`) were defined and approved on 2026-11-19, after the
+seed 0 results of the six experiments had been seen (the plan's amendment 3 says so). The smoke config
+reads the smoke predictions of `val` (48 images), so it may be run at any time, and its numbers mean
+nothing.
 
 ## The files
 
@@ -28,6 +30,8 @@ and approved before it is run on `test2`. The smoke config reads the smoke predi
 | `six_experiments.py` | Reads and checks the prediction files, puts the above together, forms the comparisons and writes the output folder |
 | `report.py` | Lays `numbers.csv` and `comparisons.csv` out as `report.txt`. It computes nothing |
 | `table_over_seeds.py` | Reads the finished analyses of several training seeds and puts their comparisons between the two arms side by side, with mean and standard deviation over the seeds (plan, section 9.8). Descriptive: no test |
+| `set_table.py` | For each split one table of counts by predicted class, true class and SET (which classes are in it); everything the reviewers' items 3 to 6 need read off that table; and item 7 read off the table of predicted by true class |
+| `reviewer_additions.py` | Pointed at a finished analysis of the six experiments: checks that it reads the same prediction files, images and splits, computes the reviewers' additions with the same resamplings, and writes them after the six experiments' report (plan, section 9.10 and amendment 3). Descriptive: no test |
 
 ## How a number comes about
 
@@ -173,6 +177,52 @@ of the script says all of this in full.
 nohup launch/stage4_after_the_runs_of_seeds_1_to_4.sh > /scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage4/logs/after_the_runs_of_seeds_1_to_4.log 2>&1 &
 ```
 
+### 4. The reviewers' additions (plan, section 9.10 and amendment 3)
+
+The plan reports the six experiments first and what the reviewers asked for in addition after them.
+`reviewer_additions.py` therefore repeats and changes nothing of the six experiments. It is pointed at
+the folder of a **finished** analysis and adds to it:
+
+```bash
+python stage4/reviewer_additions.py --config configs/stage4_reviewer_additions_seed0.json
+```
+
+The config names that folder, three classes and an output folder, and nothing else: alpha, the splits,
+the number of resamplings and the models are taken from the finished analysis (its
+`effective_config.json`). Before anything is computed the script stops unless
+
+- every prediction file has the SHA-256 the analysis recorded,
+- the same numbers of images, of women and of images of each class are analysed, and
+- the split file it writes is, byte for byte, the one the analysis wrote.
+
+So an addition stands on the same images, the same 100 splits and the same resamplings of the women as
+the six experiments it is reported with. What is computed, for every model and both conformal versions
+(`set_table.py` has the definitions, each with the reviewers' item it answers):
+
+| Item | What | Where it comes from |
+|---|---|---|
+| 3 | coverage, of all images and of each true class, against the nominal 0.90 | the table by set of each split, averaged over the splits |
+| 4 | each of the eight possible sets: images, share of all images, share within each true class | the same |
+| 5 | of the sets of two or three classes, the share with Indeterminate; the share of `{Normal, Severe}`; mean set length by true class | the same |
+| 6 | a review rule (a set of exactly one class is accepted, everything else is sent to review): how many are sent, accuracy without the rule and among the accepted, what the reviewed images are, what happens to the truly Severe | the same |
+| 7 | sensitivity, specificity and the two predictive values of each class against the two others; accuracy | the predicted class of all images, once; no split and no set |
+
+Every number has the 95 % interval of the resampling of the women. **Nothing is tested and the two arms
+are not compared.** It writes, into its own output folder:
+
+| File | What it holds | May leave the server |
+|---|---|---|
+| `report_of_everything.txt` | the six experiments' `report.txt`, byte for byte, and after it `additions_report.txt` | yes |
+| `additions_report.txt` | the tables of the additions, for reading | yes |
+| `additions.csv` | every number of the additions: value, interval, in how many splits and draws it existed | yes |
+| `additions_record.json` | which analysis they belong to (with SHA-256), what was checked, settings, timings | yes |
+| `effective_config.json`, `environment.json`, `pip_freeze.txt`, `run_start.json` | the settings and the software | yes |
+| **`splits.csv`** | **which woman calibrates in which split** (written to be compared with the analysis's file) | **NO: it names women** |
+
+There is a config for each finished analysis: seed 0 (the primary one), seed 0 without the cut boxes, and
+seeds 1 to 4. The plan reports the additions for the seed 0 models; the others are there so that the same
+command can be run on them. With free cores a run takes about as long as the analysis itself.
+
 ## Tests
 
 `tests/test_stage4_conformal.py`, `test_stage4_splits.py`, `test_stage4_count_table.py`,
@@ -200,9 +250,24 @@ test); two real analyses of made-up predictions put into one table and compared 
 committed configs of seeds 1 to 4 against the seed 0 config. The launch script has no test in the suite;
 it was rehearsed against a mock of the server's folders (see the commit message).
 
+`tests/test_stage4_set_table.py` (24 tests) and `tests/test_stage4_reviewer_additions.py` (45 tests).
+Among them:
+
+- twelve images with a given predicted class, true class and set, small enough to follow every number
+  of items 3 to 7 by hand;
+- grouping the sets by their length gives the count table of the six experiments, cell for cell, with
+  the same thresholds;
+- the additions of a whole made-up analysis equal a second computation written in the plainest way,
+  image by image, and one resampling equals that computation on the women it drew;
+- a number that the additions and `numbers.csv` both hold under two names (the accuracy among sets of
+  one, for example) is the same in both files, interval included;
+- the additions refuse an analysis whose prediction files, models, images or splits are not the ones
+  they read, and say which;
+- `report_of_everything.txt` begins with the six experiments' report, byte for byte;
+- no file but `splits.csv` names a woman or an image, and nothing is written into the analysis's folder.
+
 ## Not here yet
 
 - The legacy check (plan, section 9.9): the paper's Tables 1 to 4 from the 2024 prediction files with
   the 2024 split and tests. It needs the audit's code.
-- The reviewers' additions (section 9.10), which come after the six experiments are reported.
 - LaTeX tables and figures made from `numbers.csv` and `comparisons.csv`.
