@@ -1,8 +1,8 @@
 """Draw the paper's Figure 1 from a finished analysis of the six experiments.
 
 Figure 1 (experiment E3): for one model, predicted class against true class; each cell holds the mean
-length of the prediction sets (over the sets that are not empty) and the number of evaluation images,
-both averaged over the splits. One picture is written for each model of the analysis.
+length of the prediction sets (over the sets that are not empty) with its 95 % interval from the
+resampling of the women, and the number of evaluation images; mean and number are averaged over the splits. One picture is written for each model of the analysis.
 
 Nothing is computed here. Every number in a picture is read from the `numbers.csv` that
 `stage4/six_experiments.py` wrote, so the pictures show exactly what the tables show.
@@ -62,6 +62,10 @@ def read_cells(numbers_path, conformal_version):
             if what in cells.setdefault(model, {}).setdefault(cell, {}):
                 raise ValueError(f"{numbers_path} has two rows for {model}, {cell}, {row['statistic']}")
             cells[model][cell][what] = row["value"]
+            if what == "mean":
+                # the 95 % interval of the mean, from the resampling of the women
+                cells[model][cell]["interval_low"] = row["interval_low"]
+                cells[model][cell]["interval_high"] = row["interval_high"]
     if not cells:
         raise ValueError(f"{numbers_path} has no row of the conformal version {conformal_version!r}")
     return cells
@@ -92,9 +96,10 @@ def draw_heatmap(cells_of_model, output_path):
                 mean = float(cell["mean"])
                 share = (mean - SMALLEST_LENGTH) / (LARGEST_LENGTH - SMALLEST_LENGTH)
                 colour = colour_of(share)
-                text = f"{mean:.2f}\n(n = {images:.0f})"
+                text = (f"{mean:.2f}\n[{float(cell['interval_low']):.2f}, {float(cell['interval_high']):.2f}]"
+                        f"\n(n = {images:.0f})")
             axes.add_patch(plt.Rectangle((column_index, row_index), 1, 1, facecolor=colour, edgecolor="white", linewidth=2))
-            axes.text(column_index + 0.5, row_index + 0.5, text, ha="center", va="center", fontsize=11,
+            axes.text(column_index + 0.5, row_index + 0.5, text, ha="center", va="center", fontsize=9.5,
                       color="white" if share > 0.6 else "black")
     axes.set_xlim(0, len(CLASS_ORDER))
     axes.set_ylim(len(CLASS_ORDER), 0)  # the first predicted class at the top
