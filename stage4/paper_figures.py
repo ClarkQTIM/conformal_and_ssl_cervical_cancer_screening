@@ -1,8 +1,12 @@
-"""Draw the paper's Figure 1 from a finished analysis of the six experiments.
+"""Draw the paper's Figures 1 and 2 from a finished analysis of the six experiments.
 
 Figure 1 (experiment E3): for one model, predicted class against true class; each cell holds the mean
 length of the prediction sets (over the sets that are not empty) with its 95 % interval from the
 resampling of the women, and the number of evaluation images; mean and number are averaged over the splits. One picture is written for each model of the analysis.
+
+Figure 2 (experiment E5): for one model, one panel for each predicted class; in it one bar for each
+length of the prediction set, divided by the true classes of the images with that prediction and
+that length; above each bar the number of evaluation images, averaged over the splits.
 
 Nothing is computed here. Every number in a picture is read from the `numbers.csv` that
 `stage4/six_experiments.py` wrote, so the pictures show exactly what the tables show.
@@ -11,7 +15,7 @@ Usage:
     python stage4/paper_figures.py --analysis-folder <folder with numbers.csv> --output-folder <new folder>
         [--conformal-version marginal]
 
-It writes `<architecture>_<arm>_setlength_heatmap.png` for each model, and `figures_record.json`, which
+It writes `<architecture>_<arm>_setlength_heatmap.png` and `<architecture>_<arm>_stacked_gt_dist.png` for each model, and `figures_record.json`, which
 names the numbers file it read and its SHA-256.
 """
 import argparse
@@ -120,6 +124,63 @@ def draw_heatmap(cells_of_model, output_path):
     plt.close(figure)
 
 
+SHARE_OF_TRUE = "share_of_true_by_predicted_and_length"
+IMAGES_AT_LENGTH = "count_by_predicted_and_length"
+SET_LENGTHS = ["1", "2", "3"]
+# One colour for each true class, the same in every panel and picture. The three were checked for
+# readers with colour-vision deficiencies; the white gaps between the parts help in a grey print.
+COLOUR_OF_TRUE_CLASS = {"Normal": "#2a78d6", "Indeterminate": "#eb6834", "Severe": "#1baf7a"}
+
+
+def read_bars(numbers_path, conformal_version):
+    """Return {(architecture, arm): {(predicted, length): {"images": ..., "shares": {true: ...}}}}."""
+    bars = {}
+    with open(numbers_path, newline="") as opened:
+        for row in csv.DictReader(opened):
+            if row["conformal_version"] != conformal_version or row["set_length"] not in SET_LENGTHS:
+                continue
+            model = (row["architecture"], row["arm"])
+            bar = bars.setdefault(model, {}).setdefault((row["predicted_class"], row["set_length"]), {"shares": {}})
+            if row["statistic"] == IMAGES_AT_LENGTH:
+                bar["images"] = row["value"]
+            elif row["statistic"] == SHARE_OF_TRUE:
+                bar["shares"][row["true_class"]] = row["value"]
+    return bars
+
+
+def draw_stacked_bars(bars_of_model, output_path):
+    """Draw the three panels of one model: for each predicted class, the true classes by set length."""
+    figure, panels = plt.subplots(1, len(CLASS_ORDER), figsize=(12, 4.2), sharey=True)
+    for panel, predicted in zip(panels, CLASS_ORDER):
+        for position, length in enumerate(SET_LENGTHS):
+            bar = bars_of_model[(predicted, length)]
+            images = float(bar["images"])
+            bottom = 0.0
+            for true in CLASS_ORDER:
+                share = bar["shares"].get(true, "")
+                if share in ("", "nan"):
+                    continue  # no image with this prediction and this length in any split
+                share = float(share)
+                panel.bar(position, share, bottom=bottom, width=0.7, color=COLOUR_OF_TRUE_CLASS[true],
+                          edgecolor="white", linewidth=1.5)
+                bottom += share
+            panel.text(position, 1.03, f"N = {images:.0f}", ha="center", va="bottom", fontsize=11)
+        panel.set_title(f"Predicted class: {predicted}", fontsize=12, pad=22)
+        panel.set_xticks(range(len(SET_LENGTHS)), SET_LENGTHS)
+        panel.set_xlabel("Prediction set length")
+        panel.set_ylim(0, 1)
+        for side in ["top", "right"]:
+            panel.spines[side].set_visible(False)
+    panels[0].set_ylabel("Proportion of ground-truth classes")
+    handles = [plt.Rectangle((0, 0), 1, 1, color=COLOUR_OF_TRUE_CLASS[true]) for true in CLASS_ORDER]
+    # one legend for the three panels, below them, so that it covers no bar
+    figure.legend(handles, CLASS_ORDER, title="Ground truth", loc="lower center", ncol=len(CLASS_ORDER), frameon=False,
+                  bbox_to_anchor=(0.5, -0.02))
+    figure.tight_layout(rect=(0, 0.1, 1, 1))
+    figure.savefig(output_path, dpi=300)
+    plt.close(figure)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--analysis-folder", required=True, help="a finished analysis: the folder that holds numbers.csv")
@@ -135,6 +196,15 @@ def main():
         check_cells_are_complete(model, cells[model])
         name = f"{model[0]}_{model[1]}_setlength_heatmap.png"
         draw_heatmap(cells[model], os.path.join(arguments.output_folder, name))
+        written.append(name)
+    bars = read_bars(numbers_path, arguments.conformal_version)
+    for model in sorted(bars):
+        for predicted in CLASS_ORDER:
+            for length in SET_LENGTHS:
+                if "images" not in bars[model].get((predicted, length), {}):
+                    raise ValueError(f"{model}: no number of images for predicted {predicted} at set length {length}")
+        name = f"{model[0]}_{model[1]}_stacked_gt_dist.png"
+        draw_stacked_bars(bars[model], os.path.join(arguments.output_folder, name))
         written.append(name)
     record = {
         "numbers_file": os.path.abspath(numbers_path),
