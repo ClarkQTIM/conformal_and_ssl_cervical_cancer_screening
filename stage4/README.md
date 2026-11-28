@@ -238,24 +238,40 @@ python stage4/by_study.py --config configs/stage4_by_study_seed0.json
 
 - **Where the study comes from.** The prediction files hold no study. The script reads the table that
   `stage2/build_input_list.py` read (checking its SHA-256) and finds each analysed image in it by image
-  name. It stops unless every image is there as a `test2` image with the label and the woman of the
-  prediction files. It also stops unless the prediction files are those of the finished analysis.
+  name. It stops unless the analysed images are exactly the table's `test2` images, each with the label
+  and the woman of the prediction files. It also stops unless the prediction files are those of the
+  finished analysis.
 - **The numbers.** For each study and each model, the images of the study are counted by predicted and
   true class, and item 7's function (`statistics_of_confusion_tables` in `set_table.py`) reads
   sensitivity, specificity, the two predictive values of each class and the accuracy off that table.
-- **The intervals.** The women of a study are drawn with replacement, as many as the study has, as often
-  as the analysis resampled (10,000 times). Each study has its own stream of random numbers. This is NOT
-  the resampling of the six experiments, in which all women are drawn together and a study's size would
-  change from draw to draw. A number that does not exist in a draw (no image predicted as the class, for
-  example) is left out of that draw; the file says in how many draws each number existed.
+- **What each share rests on.** Next to every share the script counts, image by image and apart from
+  that function, its numerator, its denominator and the number of women the images of the denominator
+  are of. It stops if a share is not its numerator divided by its denominator.
+- **Two intervals for every share.**
+  1. *Wilson's score interval* at the 95 % level, with the number of women in the denominator as the
+     sample size. This is the interval the plan reports for the numbers by study.
+  2. *The resampling interval of the rest of Stage 4:* the women of the study are drawn with replacement,
+     as many as the study has, as often as the analysis resampled (10,000 times), and the 2.5th and 97.5th
+     percentiles are taken. Each study has its own stream of random numbers. This is NOT the resampling of
+     the six experiments, in which all women are drawn together and a study's size would change from draw
+     to draw. A number that does not exist in a draw is left out of that draw; the file says in how many
+     draws each number existed.
+
+  Why two: where a share rests on a dozen or two dozen women, the resampling interval is too narrow, and
+  where the share is exactly 0 or 1 it has no width at all, since every draw gives the same value. (On
+  made-up groups of 13 to 36 women it held the true share in 33 % to 96 % of the groups, depending on the
+  share; Wilson's interval with the women as sample size in 92 % to 100 %. The simulation is described in
+  the plan, amendment 7; it is a scratch check, not code of this repo.) Wilson's interval with the women as
+  its sample size is about right where the images of a woman fare alike and wider than needed where they
+  fare independently. The resampling interval is kept in the file so that the two can be compared.
 - **How to read them.** They are descriptive: nothing is tested, and neither arms nor studies are
   compared. A predictive value depends on the class mix, which differs widely between the studies. No
-  number is left out for standing on few images; the counts and the interval are shown with it.
+  number is left out for standing on few images; its numerator, denominator and women are shown with it.
 
 | File | What it holds | May it leave the server? |
 |---|---|---|
-| `by_study_report.txt` | the counts and the measures as tables, for reading | yes |
-| `by_study.csv` | every number of every model in every study: value, interval, in how many draws it existed | yes |
+| `by_study_report.txt` | the counts and the shares as tables, for reading: numerator/denominator = share [Wilson's interval] | yes |
+| `by_study.csv` | every number of every model in every study: value, numerator, denominator, women of the denominator, both intervals, in how many draws it existed | yes |
 | `counts_by_study.csv` | images and women of each study, in all and by class | yes |
 | `by_study_record.json` | which analysis and which table (with SHA-256), what was checked, settings, timings | yes |
 | `effective_config.json`, `environment.json`, `pip_freeze.txt`, `run_start.json` | the settings and the software | yes |
@@ -306,13 +322,16 @@ Among them:
 - `report_of_everything.txt` begins with the six experiments' report, byte for byte;
 - no file but `splits.csv` names a woman or an image, and nothing is written into the analysis's folder.
 
-`tests/test_stage4_by_study.py` (28 tests): ten images whose sensitivity, specificity and predictive
-values can be followed by hand; a made-up study spread over three studies, whose reported values and
-counts equal a second computation written in the plainest way; one resampling equal to that computation
-on the women it drew, all of them women of the study; with a single study that holds every image, the
-values are those `reviewer_additions.py` reports for all images; and the refusals (another table, a table
-that lacks an image or gives it another label, woman or partition, prediction files that are not those of
-the analysis, a folder that is not empty).
+`tests/test_stage4_by_study.py` (36 tests): ten images of six women whose shares, numerators,
+denominators and numbers of women can be followed by hand; Wilson's interval against its definition and
+against the two cases that can be written down (a share of 0 and of 1); a made-up study spread over three
+interleaved studies, whose reported values and counts equal a second computation written in the plainest
+way; one resampling equal to that computation on the women it drew, all of them women of the study; with
+a single study that holds every image, the values are those `reviewer_additions.py` reports for all
+images; and the refusals (another table, a table that lacks an image, holds one that was not analysed, or
+gives an image another label, woman or partition, prediction files that are not those of the analysis, a
+folder that is not empty). The made-up studies are interleaved on purpose: with one study after the
+other, code that took the study by position and not by image name passed every test.
 
 ## Not here yet
 

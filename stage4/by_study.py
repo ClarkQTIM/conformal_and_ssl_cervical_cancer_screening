@@ -16,8 +16,9 @@ Why this file exists
 Reviewer item 7 asks for sensitivity, specificity and predictive values with uncertainty
 estimates, "particularly for the Severe class and smaller subgroups". `stage4/reviewer_additions.py`
 gives them for each class on all images. The reviewers do not say which subgroups they mean. The
-study an image comes from (the column STUDY of the table) is the one grouping the data hold that
-was fixed before any model existed, so that is the reading taken here.
+study an image comes from (the column STUDY of the table) is a grouping that was fixed before any
+model existed, and the only one among the columns this repo reads from the table. That is the
+reading taken here.
 
 The numbers are descriptive: each has an interval, nothing is tested, and neither the two arms
 nor the studies are compared with each other.
@@ -29,17 +30,18 @@ What the script does, in order
    the SHA-256 the analysis recorded and the same images are analysed.
 2. Reads the table (the one `stage2/build_input_list.py` read), after checking its SHA-256, and
    finds each analysed image in it BY IMAGE NAME. The prediction files hold no study, which is why
-   the table is needed. It stops unless every analysed image is in the table as an image of the
-   analysed partition, with the same label and the same woman as in the prediction files.
+   the table is needed. It stops unless the analysed images are exactly the table's images of the
+   analysed partition, each with the same label and the same woman as in the prediction files.
 3. Counts the images and the women of each study by class.
 4. For each study and each model: counts the study's images by predicted and true class, and
    reads sensitivity, specificity and the two predictive values of each class off that table,
    with the function item 7 uses for all images (`stage4/set_table.py`). There is no split and no
-   prediction set in this.
-5. Resamples the women OF THE STUDY (as many as the study has, with replacement) and repeats
-   step 4 for every draw. The 2.5th and 97.5th percentiles of the draws are each number's interval.
+   prediction set in this. Next to each share it counts, image by image, what the share rests on:
+   its numerator, its denominator, and the number of women the images of the denominator are of.
+   It stops if a share is not its numerator divided by its denominator.
+5. Gives every share two intervals (see "The two intervals" below).
 6. Writes, into the output folder named in the config:
-     by_study.csv            every number of every model in every study, with its interval, all digits
+     by_study.csv            every number of every model in every study, all digits
      counts_by_study.csv     images and women of each study, by class
      by_study_report.txt     the same as tables, for reading
      by_study_record.json    what was read (with hashes), what was checked, settings, timings
@@ -48,13 +50,31 @@ What the script does, in order
 Every file holds counts and shares only: no image, no woman. The script prints counts and
 timings; it prints no number of the report.
 
+The two intervals
+-----------------
+* WILSON'S SCORE INTERVAL at the 95 % level, with the number of WOMEN who have an image in the
+  share's denominator as the sample size. This is the interval the plan reports for the numbers
+  by study (amendment 7).
+* THE INTERVAL OF THE REST OF THE ANALYSIS: the women OF THE STUDY are resampled (as many as the
+  study has, with replacement), step 4 is repeated for every draw, and the 2.5th and 97.5th
+  percentiles of the draws are taken. It is in the file so that the two can be compared.
+
+Why not the resampling interval alone, as everywhere else in Stage 4: a study can have a dozen
+women with an image of a class. For a share that rests on so few women the resampling interval
+is too narrow, and where the share is exactly 0 or 1 it has no width at all, because every draw
+gives the same value (a simulation on made-up groups is described in the plan, amendment 7).
+Wilson's interval does not have that fault. Taking the women and not the images as its sample
+size makes it about right where the images of a woman fare alike, and wider than needed where
+they fare independently of each other. Where every woman has one image it is Wilson's interval
+as it is usually computed.
+
 How to read the numbers
 -----------------------
 * A predictive value depends on how common each class is among the images counted, and the class
   mix differs widely between the studies. A predictive value in one study is therefore not
   comparable with the one in another study, nor with the one on all images.
 * Some studies have few images of a class. No number is left out for that reason: each is shown
-  with the number of images and women behind it, and its interval says what it is worth.
+  with its numerator, its denominator and the number of women behind it.
 * The resampling here is not the resampling of the six experiments. There, all women are drawn
   together, so the number of women of a study would change from draw to draw. Here each study is
   resampled on its own and keeps its size.
@@ -62,10 +82,12 @@ How to read the numbers
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
 from pathlib import Path
+from statistics import NormalDist
 
 import numpy as np
 
@@ -76,7 +98,7 @@ from common.environment_record import collect_environment, pip_freeze_text  # no
 from common.run_records import current_git_commit_of_clean_repo, sha256_of_file, write_json_file  # noqa: E402
 from stage2.finetune import claim_empty_run_folder, utc_now_text  # noqa: E402
 from stage2.input_table import read_fine_tuning_table  # noqa: E402
-from stage4.report import NOT_THERE, heading, lay_out, read_csv_rows, with_interval  # noqa: E402
+from stage4.report import NOT_THERE, heading, lay_out, read_csv_rows, rounded  # noqa: E402
 from stage4.resampling import draw_weights_of_women, percentile_interval  # noqa: E402
 from stage4.reviewer_additions import (  # noqa: E402
     check_the_prediction_files_are_those_of_the_analysis,
@@ -108,10 +130,20 @@ CONFIG_KEYS = ["six_experiments_folder", "table_csv", "table_sha256", "output_fo
 # resampling of all women (purpose 2) in stage4/splits.py.
 PURPOSE_RESAMPLING_WITHIN_A_STUDY = 3
 
+# The level of Wilson's interval. The resampling interval is the 2.5th to the 97.5th percentile
+# (`stage4/resampling.py`), which is the same level.
+LEVEL_OF_THE_INTERVALS = 0.95
+
+# The one number of item 7 that is a count and not a share. It has no numerator, no denominator
+# and no Wilson interval.
+THE_COUNT = "count_by_predicted_and_true"
+
 BY_STUDY_FILE_COLUMNS = [
     "study", "images_of_the_study", "women_of_the_study", "architecture", "arm", "run_name",
     "statistic", "predicted_class", "true_class",
-    "value", "interval_low", "interval_high", "draws_in_which_it_existed",
+    "value", "images_in_the_numerator", "images_in_the_denominator", "women_in_the_denominator",
+    "wilson_interval_low", "wilson_interval_high",
+    "resampling_interval_low", "resampling_interval_high", "draws_in_which_it_existed",
 ]
 # The four measures the report shows for a class, with the heading of each column.
 MEASURES_IN_THE_REPORT = [
@@ -159,13 +191,17 @@ def study_of_each_image(image_names, labels, women, table_rows, partition):
     """The study of every analysed image, looked up in the table by image name. Stops unless the two agree.
 
     table_rows: what `read_fine_tuning_table` returns (it has already checked that no image name
-    is there twice). The messages give counts only.
+    is there twice). The analysed images must be exactly the table's images of the partition, each
+    with the same label and the same woman. The messages give counts only.
     """
     table_row_of = {row["image_name"]: row for row in table_rows if row["partition"] == partition}
     not_in_the_table = sum(1 for image_name in image_names if image_name not in table_row_of)
     if not_in_the_table > 0:
         raise ValueError(f"{not_in_the_table} of the {len(image_names)} analysed images are not in the table "
                          f"as images of the partition {partition}")
+    if len(table_row_of) != len(image_names):
+        raise ValueError(f"the table has {len(table_row_of)} images of the partition {partition}, and "
+                         f"{len(image_names)} were analysed: not every image of the partition was analysed")
     another_label = sum(1 for image_name, label in zip(image_names, labels) if table_row_of[image_name]["label"] != label)
     another_woman = sum(1 for image_name, woman in zip(image_names, women) if table_row_of[image_name]["woman"] != woman)
     if another_label > 0 or another_woman > 0:
@@ -209,7 +245,94 @@ def columns_of_the_counts_file(class_names):
             + [f"women_whose_most_severe_label_is_{class_name}" for class_name in class_names])
 
 
-# --------------------------------------------------------------------------- the numbers of one study
+# --------------------------------------------------------------------------- the shares of one study
+
+def numbers_of_one_study(predicted, labels, image_weights, number_of_classes):
+    """Every number of item 7 for the images given, each image counting as often as `image_weights` says. One row."""
+    table = confusion_table(predicted, labels, image_weights, number_of_classes)
+    return numbers_in_one_row(AXES_OF_EACH_CONFUSION_STATISTIC, statistics_of_confusion_tables(table))
+
+
+def what_each_share_rests_on(predicted, labels, women, number_of_classes):
+    """For every share of item 7, counted image by image: its numerator, its denominator, and the women behind it.
+
+    With c a class told from the two others together:
+
+                                     the denominator                 the numerator: of those,
+      sensitivity[c]                 the images truly c              the ones predicted c
+      specificity[c]                 the images truly not c          the ones not predicted c
+      positive_predictive_value[c]   the images predicted c          the ones truly c
+      negative_predictive_value[c]   the images not predicted c      the ones truly not c
+      accuracy                       all images                      the ones predicted correctly
+
+    This is written apart from `statistics_of_confusion_tables`, which gives the shares themselves,
+    so that one can be held against the other (`check_a_share_is_its_counts`).
+
+    Returns a dictionary with the key (statistic, label of the class; None for the accuracy). Each
+    entry holds images_in_the_numerator, images_in_the_denominator and women_in_the_denominator:
+    the number of women with at least one image in the denominator.
+    """
+    predicted, labels = np.asarray(predicted), np.asarray(labels)
+    every_image = np.ones(len(labels), dtype=bool)
+    denominator_and_numerator = {("accuracy", None): (every_image, predicted == labels)}
+    for class_label in range(number_of_classes):
+        truly, predicted_as = labels == class_label, predicted == class_label
+        denominator_and_numerator[("sensitivity", class_label)] = (truly, predicted_as)
+        denominator_and_numerator[("specificity", class_label)] = (~truly, ~predicted_as)
+        denominator_and_numerator[("positive_predictive_value", class_label)] = (predicted_as, truly)
+        denominator_and_numerator[("negative_predictive_value", class_label)] = (~predicted_as, ~truly)
+    counts = {}
+    for name, (in_the_denominator, counts_if_in_it) in denominator_and_numerator.items():
+        counts[name] = {
+            "images_in_the_numerator": int((in_the_denominator & counts_if_in_it).sum()),
+            "images_in_the_denominator": int(in_the_denominator.sum()),
+            "women_in_the_denominator": len({woman for woman, is_in in zip(women, in_the_denominator) if is_in}),
+        }
+    return counts
+
+
+def check_a_share_is_its_counts(share, counts, what):
+    """Stop unless a share read off the table of predicted by true class is its numerator over its denominator."""
+    if counts["images_in_the_denominator"] == 0:
+        they_agree = math.isnan(share)
+    else:
+        they_agree = abs(share - counts["images_in_the_numerator"] / counts["images_in_the_denominator"]) < 1e-12
+    if not they_agree:
+        raise ValueError(f"{what}: the share read off the table and the share of the images counted one by one differ")
+
+
+def wilson_interval(share, sample_size, level):
+    """Wilson's score interval for a share that rests on `sample_size` independent units. Returns (low, high).
+
+    It holds every true share p from which the observed share is no further than z standard
+    errors, with the standard error that p itself would give:
+
+        |share - p|  <=  z * sqrt(p * (1 - p) / sample_size)          z = 1.96 for the 95 % level
+
+    Its two ends are the two p for which this holds with equality. Unlike the percentile interval
+    of a resampling it has a width where the share is 0 or 1: a share of 1 on 13 units gets the
+    interval 0.77 to 1, where every resampling would give 1.
+
+    `sample_size` need not be the number of images the share was counted on: this script passes
+    the number of WOMEN those images are of (see "The two intervals" in the module's docstring).
+    A share that does not exist has no interval: (nan, nan).
+    """
+    if math.isnan(share):
+        return float("nan"), float("nan")
+    if sample_size <= 0:
+        raise ValueError("a share that exists rests on at least one unit")
+    z = NormalDist().inv_cdf(1 - (1 - level) / 2)
+    shrink = 1 + z * z / sample_size
+    centre = (share + z * z / (2 * sample_size)) / shrink
+    half_width = z * math.sqrt(share * (1 - share) / sample_size + z * z / (4 * sample_size * sample_size)) / shrink
+    # For a share of 0 the lower end is 0, and for a share of 1 the upper end is 1. Said outright, so
+    # that a rounding error in the last digit cannot put an end outside 0 to 1.
+    low = 0.0 if share == 0 else centre - half_width
+    high = 1.0 if share == 1 else centre + half_width
+    return low, high
+
+
+# --------------------------------------------------------------------------- the resampling of one study's women
 
 def random_numbers_for_a_study(analysis_seed, study):
     """A stream of random numbers of its own for the resampling of one study's women.
@@ -218,12 +341,6 @@ def random_numbers_for_a_study(analysis_seed, study):
     study's draws do not depend on which other studies there are.
     """
     return np.random.default_rng([analysis_seed, PURPOSE_RESAMPLING_WITHIN_A_STUDY] + list(study.encode("utf-8")))
-
-
-def numbers_of_one_study(predicted, labels, image_weights, number_of_classes):
-    """Every number of item 7 for the images given, each image counting as often as `image_weights` says. One row."""
-    table = confusion_table(predicted, labels, image_weights, number_of_classes)
-    return numbers_in_one_row(AXES_OF_EACH_CONFUSION_STATISTIC, statistics_of_confusion_tables(table))
 
 
 def numbers_and_draws_of_one_study(predicted_of_each_model, labels, women, random_generator, number_of_draws, number_of_classes):
@@ -251,35 +368,69 @@ def numbers_and_draws_of_one_study(predicted_of_each_model, labels, women, rando
     return values, draws
 
 
-def rows_of_the_by_study_file(study, counts_of_the_study, runs, values, draws, class_names):
-    """One row for every number of every model in one study: its value, its interval, in how many draws it existed."""
+# --------------------------------------------------------------------------- writing the numbers
+
+def rows_of_the_by_study_file(study, counts_of_the_study, runs, values, draws, what_the_shares_rest_on, class_names):
+    """One row for every number of every model in one study.
+
+    values, draws: what `numbers_and_draws_of_one_study` returns.
+    what_the_shares_rest_on: for each run name, what `what_each_share_rests_on` returns.
+
+    A share gets its numerator, its denominator, the women of its denominator and both intervals.
+    The count of images by predicted and true class gets its resampling interval only.
+    """
     rows = []
     names = names_of_the_numbers(AXES_OF_EACH_CONFUSION_STATISTIC, len(class_names))
     for run in runs:
+        run_name = run["run_name"]
         for position, (statistic, predicted, true, _set_code) in enumerate(names):
-            values_of_the_draws = draws[run["run_name"]][:, position]
-            interval_low, interval_high = percentile_interval(values_of_the_draws)
-            rows.append({
+            value = float(values[run_name][position])
+            values_of_the_draws = draws[run_name][:, position]
+            resampling_low, resampling_high = percentile_interval(values_of_the_draws)
+            row = {
                 "study": study,
                 "images_of_the_study": counts_of_the_study["images"],
                 "women_of_the_study": counts_of_the_study["women"],
                 "architecture": run["architecture"],
                 "arm": run["arm"],
-                "run_name": run["run_name"],
+                "run_name": run_name,
                 "statistic": statistic,
                 "predicted_class": "" if predicted is None else class_names[predicted],
                 "true_class": "" if true is None else class_names[true],
-                "value": text_of(values[run["run_name"]][position]),
-                "interval_low": text_of(interval_low),
-                "interval_high": text_of(interval_high),
+                "value": text_of(value),
+                "resampling_interval_low": text_of(resampling_low),
+                "resampling_interval_high": text_of(resampling_high),
                 "draws_in_which_it_existed": int((~np.isnan(values_of_the_draws)).sum()),
-            })
+            }
+            if statistic == THE_COUNT:
+                for column in ["images_in_the_numerator", "images_in_the_denominator", "women_in_the_denominator",
+                               "wilson_interval_low", "wilson_interval_high"]:
+                    row[column] = ""
+            else:
+                counts = what_the_shares_rest_on[run_name][(statistic, true)]
+                check_a_share_is_its_counts(value, counts, f"{study}, {run_name}, {statistic}, {row['true_class']}")
+                wilson_low, wilson_high = wilson_interval(value, counts["women_in_the_denominator"], LEVEL_OF_THE_INTERVALS)
+                row.update(counts)
+                row["wilson_interval_low"] = text_of(wilson_low)
+                row["wilson_interval_high"] = text_of(wilson_high)
+            rows.append(row)
     return rows
 
 
 # --------------------------------------------------------------------------- the report
 #
 # This part computes nothing: it looks numbers up in the two files just written and rounds them.
+
+def cell_of_a_share(row, with_its_counts):
+    """For example "12/14 = 0.857 [0.601, 0.960]": numerator/denominator, the share, Wilson's interval. "-" if there is no share."""
+    share = rounded(row["value"], 3)
+    if share == NOT_THERE:
+        return NOT_THERE
+    interval = f"[{rounded(row['wilson_interval_low'], 3)}, {rounded(row['wilson_interval_high'], 3)}]"
+    if with_its_counts:
+        return f"{row['images_in_the_numerator']}/{row['images_in_the_denominator']} = {share} {interval}"
+    return f"{share} {interval}"
+
 
 def write_by_study_report(output_folder):
     """Write by_study_report.txt from by_study.csv, counts_by_study.csv and the record. Returns its text."""
@@ -288,7 +439,8 @@ def write_by_study_report(output_folder):
     class_names = record["class_names_in_the_order_of_the_labels"]
     counts = read_csv_rows(os.path.join(output_folder, "counts_by_study.csv"))
     numbers = read_csv_rows(os.path.join(output_folder, "by_study.csv"))
-    number_named = {(row["run_name"], row["study"], row["statistic"], row["true_class"]): row for row in numbers}
+    share_named = {(row["run_name"], row["study"], row["statistic"], row["true_class"]): row
+                   for row in numbers if row["statistic"] != THE_COUNT}
 
     lines = [
         "THE CLASSIFICATION MEASURES OF REVIEWER ITEM 7, WITHIN EACH STUDY (analysis plan, amendment 7)",
@@ -299,8 +451,13 @@ def write_by_study_report(output_folder):
         f"Partition {record['partition']}: {record['as_analysed']['images']} images of {record['as_analysed']['women']} women.",
         "",
         "Each class is told from the two others together, from the predicted class (the largest mean probability).",
-        "No split and no prediction set is involved. In brackets: the 2.5th and 97.5th percentiles of",
-        f"{record['resampling']['draws']} resamplings of the study's women. Nothing is tested and nothing is compared.",
+        "No split and no prediction set is involved. Nothing is tested and nothing is compared.",
+        "",
+        "A share is shown as  numerator/denominator = share [interval].  The numerator and the denominator are images.",
+        "The interval is Wilson's score interval at the 95 % level, with the number of women who have an image in the",
+        "denominator as its sample size. by_study.csv has that number of women and, for comparison, the interval from",
+        f"{record['resampling']['draws']} resamplings of the study's women. That interval is too narrow where a share rests on few women,",
+        "and has no width where the share is 0 or 1 (stage4/by_study.py, \"The two intervals\").",
         "A predictive value depends on the class mix of the study, which differs widely between the studies.",
         f'"{NOT_THERE}": the number does not exist (no image of the class, or none predicted as it).',
     ]
@@ -316,17 +473,15 @@ def write_by_study_report(output_folder):
             table = []
             for row_of_counts in counts:
                 study = row_of_counts["study"]
-                cells = [study, row_of_counts[f"images_truly_{class_name}"]]
-                cells += [with_interval(number_named[(model["run_name"], study, statistic, class_name)], "value", 3)
-                          for statistic, _heading in MEASURES_IN_THE_REPORT]
-                table.append(cells)
-            lines += lay_out(["study", f"images truly {class_name}"] + [name for _statistic, name in MEASURES_IN_THE_REPORT], table)
+                table.append([study] + [cell_of_a_share(share_named[(model["run_name"], study, statistic, class_name)], True)
+                                        for statistic, _heading in MEASURES_IN_THE_REPORT])
+            lines += lay_out(["study"] + [name for _statistic, name in MEASURES_IN_THE_REPORT], table)
 
-    lines += heading("Accuracy over the three classes")
+    lines += heading("Accuracy over the three classes (the denominator is every image of the study)")
     table = []
     for model in record["models"]:
         table.append([f"{model['architecture']}, {model['arm']}"]
-                     + [with_interval(number_named[(model["run_name"], row["study"], "accuracy", "")], "value", 3) for row in counts])
+                     + [cell_of_a_share(share_named[(model["run_name"], row["study"], "accuracy", "")], False) for row in counts])
     lines += lay_out(["model"] + [row["study"] for row in counts], table)
 
     text = "\n".join(lines) + "\n"
@@ -374,14 +529,13 @@ def run_by_study(config, git_commit):
         raise ValueError(f"{config['table_csv']} is not the expected table: its SHA-256 is not the one in the config")
     table_rows = read_fine_tuning_table(config["table_csv"], number_of_classes)
     studies = study_of_each_image(image_names, labels, women, table_rows, partition)
-    names_of_the_studies = sorted(set(studies))
 
     output_folder = config["output_folder"]
     claim_empty_run_folder(output_folder, git_commit)
     print(f"Read the predictions of {len(runs)} models: partition {partition}, {counts_as_analysed['images']} images "
-          f"of {counts_as_analysed['women']} women, in {len(names_of_the_studies)} studies.", flush=True)
-    print("The prediction files and the images are those of the six experiments, and every image was found in the table "
-          "with the same label and the same woman.", flush=True)
+          f"of {counts_as_analysed['women']} women, in {len(set(studies))} studies.", flush=True)
+    print("The prediction files and the images are those of the six experiments, and the images are those of the table, "
+          "each with the same label and the same woman.", flush=True)
 
     # 3: the counts
     counts = counts_of_each_study(studies, labels, women, class_names)
@@ -390,7 +544,7 @@ def run_by_study(config, git_commit):
         raise ValueError("the images or the women of the studies do not add up to those analysed")
     write_csv_file(os.path.join(output_folder, "counts_by_study.csv"), columns_of_the_counts_file(class_names), counts)
 
-    # 4 and 5: every number of every model in every study, and the same for each resampling of the study's women
+    # 4 and 5: every number of every model in every study, what each share rests on, and the two intervals
     predicted_of_each_model = {}
     images_with_a_tie = {}
     for run in runs:
@@ -399,7 +553,8 @@ def run_by_study(config, git_commit):
     number_of_draws = analysis_config["number_of_resamplings_of_women"]
     rows = []
     resampling_started_at = time.time()
-    for study_number, (study, counts_of_the_study) in enumerate(zip(names_of_the_studies, counts)):
+    for study_number, counts_of_the_study in enumerate(counts, start=1):       # one row of counts for each study
+        study = counts_of_the_study["study"]
         in_study = np.array([one == study for one in studies], dtype=bool)
         labels_of_study = labels[in_study]
         women_of_study = [woman for woman, kept in zip(women, in_study) if kept]
@@ -407,9 +562,11 @@ def run_by_study(config, git_commit):
         values, draws = numbers_and_draws_of_one_study(
             predicted_in_study, labels_of_study, women_of_study,
             random_numbers_for_a_study(analysis_config["analysis_seed"], study), number_of_draws, number_of_classes)
-        rows += rows_of_the_by_study_file(study, counts_of_the_study, runs, values, draws, class_names)
-        print(f"  study {study_number + 1} of {len(names_of_the_studies)} done after {time.time() - resampling_started_at:.0f} s",
-              flush=True)
+        what_the_shares_rest_on = {
+            run_name: what_each_share_rests_on(predicted, labels_of_study, women_of_study, number_of_classes)
+            for run_name, predicted in predicted_in_study.items()}
+        rows += rows_of_the_by_study_file(study, counts_of_the_study, runs, values, draws, what_the_shares_rest_on, class_names)
+        print(f"  study {study_number} of {len(counts)} done after {time.time() - resampling_started_at:.0f} s", flush=True)
     resampling_seconds = time.time() - resampling_started_at
 
     # 6: write
@@ -434,17 +591,22 @@ def run_by_study(config, git_commit):
             "the models are those of the six experiments, and every prediction file has the SHA-256 in the analysis record",
             "the numbers of images, of women and of images of each class analysed are those in the analysis record",
             "the table has the SHA-256 in the config",
-            "every analysed image is in the table, by its name, as an image of the analysed partition, "
-            "with the label and the woman of the prediction files",
+            "the analysed images are exactly the table's images of the analysed partition, found by name, "
+            "each with the label and the woman of the prediction files",
             "no woman has images in more than one study",
             "the images and the women of the studies add up to those analysed",
+            "every share is its numerator over its denominator, the images counted one by one",
         ],
         "partition": partition,
         "class_names_in_the_order_of_the_labels": class_names,
-        "studies": names_of_the_studies,
+        "studies": [row["study"] for row in counts],
         "models": about_each_model,
         "images_with_two_equally_probable_classes": images_with_a_tie,
         "as_analysed": counts_as_analysed,
+        "wilson_interval": {
+            "level": LEVEL_OF_THE_INTERVALS,
+            "sample_size": "the number of women with at least one image in the share's denominator",
+        },
         "resampling": {
             "draws": number_of_draws,
             "unit": "the woman, within her study: each study's women are drawn on their own, as many as the study has",

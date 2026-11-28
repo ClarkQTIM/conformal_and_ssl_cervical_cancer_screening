@@ -7,16 +7,23 @@ says which. The study is analysed by the real analysis of the six experiments, a
 then pointed at that analysis and at the table, as it is on the server.
 
 What is tested:
-  * ten images whose every number can be followed by hand;
-  * the reported values equal values computed here again in the plainest way, image by image;
+  * ten images of six women whose every share, numerator, denominator and number of women can be
+    followed by hand;
+  * Wilson's interval: its ends are where its definition puts them, and a share of 0 or of 1 gets
+    the interval that can be written down by hand;
+  * where every image is right, the resampling interval has no width and Wilson's has one;
+  * the reported shares, numerators, denominators and numbers of women equal values computed here
+    again in the plainest way, image by image, and each Wilson interval in the file is the one
+    its share and its number of women give;
   * the counts of each study equal counts made here in the plainest way, and add up;
   * a resampling equals the same computation on a study in which every image is listed as often
     as its woman was drawn, and the women drawn are women of that study only;
-  * an interval is the percentiles of the draws of its own number;
+  * a resampling interval is the percentiles of the draws of its own number;
   * with ONE study that holds every image, the values are those the reviewers' additions report
     for all images (item 7): the two scripts agree where they answer the same question;
-  * the script refuses another table, a table that disagrees with the prediction files, another
-    analysis' prediction files and a folder that is not empty;
+  * the script refuses another table, a table that disagrees with the prediction files or holds
+    an image of the partition that was not analysed, another analysis' prediction files and a
+    folder that is not empty;
   * nothing that is written names a woman or an image.
 """
 
@@ -24,6 +31,7 @@ import contextlib
 import csv
 import io
 import json
+import math
 import os
 
 import numpy as np
@@ -34,19 +42,21 @@ from made_up_predictions import made_up_analysis_config, made_up_images
 from stage4.by_study import (
     BY_STUDY_FILE_COLUMNS,
     CONFIG_KEYS,
+    LEVEL_OF_THE_INTERVALS,
     PURPOSE_RESAMPLING_WITHIN_A_STUDY,
-    counts_of_each_study,
     load_by_study_config,
     numbers_and_draws_of_one_study,
     numbers_of_one_study,
     random_numbers_for_a_study,
     run_by_study,
     study_of_each_image,
+    what_each_share_rests_on,
+    wilson_interval,
 )
-from stage4.resampling import draw_weights_of_women
+from stage4.resampling import draw_weights_of_women, percentile_interval
 from stage4.reviewer_additions import run_additions
 from stage4.set_table import AXES_OF_EACH_CONFUSION_STATISTIC, names_of_the_numbers
-from stage4.six_experiments import lay_models_side_by_side, predicted_classes, read_predictions_of_one_model
+from stage4.six_experiments import read_predictions_of_one_model
 from stage4.splits import PURPOSE_RESAMPLING_OF_WOMEN, PURPOSE_SPLIT
 from test_stage4_six_experiments import (
     MODELS,
@@ -59,17 +69,25 @@ from test_stage4_six_experiments import (
 )
 
 CLASS_NAMES = ["Normal", "Indeterminate", "Severe"]
-MEASURES = ["sensitivity", "specificity", "positive_predictive_value", "negative_predictive_value"]
 NAMES = names_of_the_numbers(AXES_OF_EACH_CONFUSION_STATISTIC, 3)
+THE_COUNT = "count_by_predicted_and_true"
+# 1.96, written out: the point below which 97.5 % of a normal distribution lies. The tests do not take it from the code.
+Z = 1.959963984540054
 
 
 def made_up_study_of_woman_number(woman_number):
-    """Three made-up studies of different size. One name has a blank in it, as a real one has."""
-    if woman_number < 80:
-        return "ALPHA"
-    if woman_number < 130:
+    """Three made-up studies of different size: of 150 women, 80, 50 and 20. One name has a blank in it, as a real one has.
+
+    The studies are interleaved on purpose. The analysis lays the images out in the order of their
+    names, which is the order of the women's numbers. If the first women were one study and the
+    next women another, code that took the study by position, and not by image name, could give
+    the right answer by accident.
+    """
+    if woman_number % 3 == 1:
         return "BETA B"
-    return "GAMMA"
+    if woman_number % 15 in (0, 5):
+        return "GAMMA"
+    return "ALPHA"
 
 
 def made_up_images_in_studies(number_of_women, seed, study_of_woman_number=made_up_study_of_woman_number):
@@ -160,34 +178,58 @@ def study_of(image_row):
     return image_row["woman"].split("|")[0]
 
 
-def plain_measures(image_rows):
-    """Item 7 in the plainest way. `image_rows` have `predicted` and `label`; an image listed twice counts twice."""
-    numbers = {}
+def plain_shares(image_rows):
+    """Item 7 in the plainest way. `image_rows` have `predicted`, `label` and `woman`; an image listed twice counts twice.
+
+    For each share, under (statistic, name of the class; "" for the accuracy):
+    (images in the numerator, images in the denominator, women with an image in the denominator).
+    """
+    shares = {}
+
+    def put(name, denominator, counts_if_in_it):
+        shares[name] = (sum(1 for row in denominator if counts_if_in_it(row)), len(denominator), len({row["woman"] for row in denominator}))
+
+    put(("accuracy", ""), image_rows, lambda row: row["predicted"] == row["label"])
     for class_label, class_name in enumerate(CLASS_NAMES):
-        truly = [row for row in image_rows if row["label"] == class_label]
-        truly_not = [row for row in image_rows if row["label"] != class_label]
-        predicted_as = [row for row in image_rows if row["predicted"] == class_label]
-        not_predicted_as = [row for row in image_rows if row["predicted"] != class_label]
-        def share(rows, condition):
-            return float("nan") if len(rows) == 0 else sum(1 for row in rows if condition(row)) / len(rows)
-        numbers[("sensitivity", class_name)] = share(truly, lambda row: row["predicted"] == class_label)
-        numbers[("specificity", class_name)] = share(truly_not, lambda row: row["predicted"] != class_label)
-        numbers[("positive_predictive_value", class_name)] = share(predicted_as, lambda row: row["label"] == class_label)
-        numbers[("negative_predictive_value", class_name)] = share(not_predicted_as, lambda row: row["label"] != class_label)
-    numbers[("accuracy", "")] = sum(1 for row in image_rows if row["predicted"] == row["label"]) / len(image_rows)
-    return numbers
+        put(("sensitivity", class_name), [row for row in image_rows if row["label"] == class_label],
+            lambda row: row["predicted"] == class_label)
+        put(("specificity", class_name), [row for row in image_rows if row["label"] != class_label],
+            lambda row: row["predicted"] != class_label)
+        put(("positive_predictive_value", class_name), [row for row in image_rows if row["predicted"] == class_label],
+            lambda row: row["label"] == class_label)
+        put(("negative_predictive_value", class_name), [row for row in image_rows if row["predicted"] != class_label],
+            lambda row: row["label"] != class_label)
+    return shares
 
 
-# --------------------------------------------------------------------------- ten images, by hand
+def share_of(numerator, denominator):
+    return float("nan") if denominator == 0 else numerator / denominator
+
+
+def plain_wilson(share, sample_size):
+    """The two shares p with (share - p)^2 = Z^2 p (1 - p) / sample_size: the roots of a quadratic, written out."""
+    a = 1 + Z * Z / sample_size
+    b = -(2 * share + Z * Z / sample_size)
+    c = share * share
+    root = math.sqrt(b * b - 4 * a * c)
+    return (-b - root) / (2 * a), (-b + root) / (2 * a)
+
+
+# --------------------------------------------------------------------------- ten images of six women, by hand
+
+# image:        0  1  2  3  4    5  6    7  8  9
+# woman:        a  a  b  b  c    d  d    e  f  f
+# true class:   N  N  N  N  N    I  I    S  S  S        (0 Normal, 1 Indeterminate, 2 Severe)
+# predicted:    N  N  N  I  S    I  S    S  S  N
+TEN_LABELS = np.array([0, 0, 0, 0, 0, 1, 1, 2, 2, 2])
+TEN_PREDICTED = np.array([0, 0, 0, 1, 2, 1, 2, 2, 2, 0])
+TEN_WOMEN = ["a", "a", "b", "b", "c", "d", "d", "e", "f", "f"]
+
 
 def test_ten_images_by_hand():
-    # true class:   N N N N N  I I  S S S        (0 Normal, 1 Indeterminate, 2 Severe)
-    # predicted:    N N N I S  I S  S S N
-    labels = np.array([0, 0, 0, 0, 0, 1, 1, 2, 2, 2])
-    predicted = np.array([0, 0, 0, 1, 2, 1, 2, 2, 2, 0])
-    row = numbers_of_one_study(predicted, labels, np.ones(10, dtype=np.int64), 3)
+    row = numbers_of_one_study(TEN_PREDICTED, TEN_LABELS, np.ones(10, dtype=np.int64), 3)
     number = {(statistic, true): row[position] for position, (statistic, _predicted, true, _set) in enumerate(NAMES)
-              if statistic != "count_by_predicted_and_true"}
+              if statistic != THE_COUNT}
     # Severe: 3 truly Severe, 2 of them predicted Severe; 7 truly not Severe, 2 of them predicted Severe;
     #         4 predicted Severe, 2 truly; 6 not predicted Severe, 5 truly not Severe.
     assert number[("sensitivity", 2)] == pytest.approx(2 / 3)
@@ -204,6 +246,30 @@ def test_ten_images_by_hand():
     assert number[("accuracy", None)] == pytest.approx(6 / 10)
 
 
+def test_what_the_shares_of_the_ten_images_rest_on_by_hand():
+    rests_on = what_each_share_rests_on(TEN_PREDICTED, TEN_LABELS, TEN_WOMEN, 3)
+
+    def numerator_denominator_women(statistic, class_label):
+        counts = rests_on[(statistic, class_label)]
+        return counts["images_in_the_numerator"], counts["images_in_the_denominator"], counts["women_in_the_denominator"]
+
+    # Severe. Truly Severe: images 7, 8, 9, of women e and f. Truly not Severe: images 0 to 6, of a, b, c, d.
+    assert numerator_denominator_women("sensitivity", 2) == (2, 3, 2)
+    assert numerator_denominator_women("specificity", 2) == (5, 7, 4)
+    # Predicted Severe: images 4, 6, 7, 8, of c, d, e, f. Not predicted Severe: images 0, 1, 2, 3, 5, 9, of a, b, d, f.
+    assert numerator_denominator_women("positive_predictive_value", 2) == (2, 4, 4)
+    assert numerator_denominator_women("negative_predictive_value", 2) == (5, 6, 4)
+    # Normal. Truly Normal: images 0 to 4, of a, b, c. Truly not Normal: images 5 to 9, of d, e, f.
+    assert numerator_denominator_women("sensitivity", 0) == (3, 5, 3)
+    assert numerator_denominator_women("specificity", 0) == (4, 5, 3)
+    # Predicted Normal: images 0, 1, 2, 9, of a, b, f. Not predicted Normal: images 3 to 8, of b, c, d, e, f.
+    assert numerator_denominator_women("positive_predictive_value", 0) == (3, 4, 3)
+    assert numerator_denominator_women("negative_predictive_value", 0) == (4, 6, 5)
+    assert numerator_denominator_women("accuracy", None) == (6, 10, 6)
+    # thirteen shares in all: the accuracy, and four for each of the three classes
+    assert len(rests_on) == 13
+
+
 def test_a_number_that_cannot_be_formed_does_not_exist():
     # No image is truly Severe and none is predicted Severe: no sensitivity and no positive predictive value for Severe.
     labels = np.array([0, 0, 1, 1])
@@ -212,24 +278,106 @@ def test_a_number_that_cannot_be_formed_does_not_exist():
     number = {(statistic, true): row[position] for position, (statistic, _predicted, true, _set) in enumerate(NAMES)}
     assert np.isnan(number[("sensitivity", 2)]) and np.isnan(number[("positive_predictive_value", 2)])
     assert number[("specificity", 2)] == 1.0 and number[("negative_predictive_value", 2)] == 1.0
+    rests_on = what_each_share_rests_on(predicted, labels, ["a", "a", "b", "c"], 3)
+    assert rests_on[("sensitivity", 2)] == {"images_in_the_numerator": 0, "images_in_the_denominator": 0, "women_in_the_denominator": 0}
+    assert all(math.isnan(end) for end in wilson_interval(number[("sensitivity", 2)], 0, LEVEL_OF_THE_INTERVALS))
+
+
+# --------------------------------------------------------------------------- Wilson's interval
+
+def test_wilson_s_interval_for_a_share_of_0_and_of_1_can_be_written_down():
+    # With no image right, the interval runs from 0 to Z^2 / (n + Z^2); with every image right, from n / (n + Z^2) to 1.
+    for sample_size in [1, 7, 13, 100]:
+        low, high = wilson_interval(0.0, sample_size, 0.95)
+        assert low == 0.0 and high == pytest.approx(Z * Z / (sample_size + Z * Z), abs=1e-12)
+        low, high = wilson_interval(1.0, sample_size, 0.95)
+        assert low == pytest.approx(sample_size / (sample_size + Z * Z), abs=1e-12) and high == 1.0
+    # the example of the docstring: every one of 13 right
+    assert wilson_interval(1.0, 13, 0.95)[0] == pytest.approx(0.772, abs=0.0005)
+
+
+def test_the_ends_of_wilson_s_interval_are_where_its_definition_puts_them():
+    # At each end p, the share is exactly Z standard errors away, with the standard error that p gives.
+    for sample_size in [1, 2, 7, 13, 36, 496]:
+        for share in [0.0, 0.03, 0.25, 0.5, 2 / 3, 0.9, 1.0]:
+            low, high = wilson_interval(share, sample_size, 0.95)
+            assert 0.0 <= low <= share <= high <= 1.0
+            for end in [low, high]:
+                assert abs(share - end) == pytest.approx(Z * math.sqrt(end * (1 - end) / sample_size), abs=1e-9)
+            # and they are the two roots of the quadratic, written out in another way
+            plain_low, plain_high = plain_wilson(share, sample_size)
+            assert low == pytest.approx(plain_low, abs=1e-12) and high == pytest.approx(plain_high, abs=1e-12)
+
+
+def test_wilson_s_interval_is_narrower_on_more_units_and_mirrors_itself():
+    widths = [high - low for low, high in [wilson_interval(0.8, sample_size, 0.95) for sample_size in [5, 10, 20, 40, 80]]]
+    assert widths == sorted(widths, reverse=True)
+    low, high = wilson_interval(0.8, 17, 0.95)
+    mirrored_low, mirrored_high = wilson_interval(0.2, 17, 0.95)
+    assert low == pytest.approx(1 - mirrored_high, abs=1e-12) and high == pytest.approx(1 - mirrored_low, abs=1e-12)
+    # a higher level gives a wider interval
+    assert wilson_interval(0.8, 17, 0.99)[0] < low and wilson_interval(0.8, 17, 0.99)[1] > high
+    assert LEVEL_OF_THE_INTERVALS == 0.95
+
+
+def test_wilson_s_interval_refuses_a_share_that_rests_on_nothing():
+    with pytest.raises(ValueError, match="rests on at least one unit"):
+        wilson_interval(0.5, 0, 0.95)
+
+
+def test_where_every_image_is_right_the_resampling_interval_has_no_width_and_wilson_s_has_one():
+    # Five women, eight images, every one predicted correctly: whichever women a resampling draws, the accuracy is 1.
+    labels = np.array([0, 0, 1, 2, 2, 0, 1, 2])
+    women = ["a", "a", "b", "c", "c", "d", "e", "e"]
+    values, draws = numbers_and_draws_of_one_study({"model": labels.copy()}, labels, women, random_numbers_for_a_study(0, "TINY"), 200, 3)
+    position_of_the_accuracy = [position for position, (statistic, _p, _t, _s) in enumerate(NAMES) if statistic == "accuracy"][0]
+    assert values["model"][position_of_the_accuracy] == 1.0
+    assert percentile_interval(draws["model"][:, position_of_the_accuracy]) == (1.0, 1.0)
+    low, high = wilson_interval(1.0, 5, 0.95)
+    assert low == pytest.approx(5 / (5 + Z * Z)) and low < 0.6 and high == 1.0
 
 
 # --------------------------------------------------------------------------- the reported values and counts
 
 @pytest.mark.parametrize("run_name", list(SHARPNESS.keys()))
-def test_reported_values_equal_the_plainest_computation(made_up, run_name):
+def test_reported_shares_and_what_they_rest_on_equal_the_plainest_computation(made_up, run_name):
     image_rows = predictions_of(made_up, run_name)
     for study in ["ALPHA", "BETA B", "GAMMA"]:
-        expected = plain_measures([row for row in image_rows if study_of(row) == study])
-        for (statistic, class_name), value in expected.items():
-            assert same(float(number_row(made_up, run_name, study, statistic, true=class_name)["value"]), value), \
-                (run_name, study, statistic, class_name)
+        expected = plain_shares([row for row in image_rows if study_of(row) == study])
+        assert len(expected) == 13
+        for (statistic, class_name), (numerator, denominator, women) in expected.items():
+            reported = number_row(made_up, run_name, study, statistic, true=class_name)
+            what = (run_name, study, statistic, class_name)
+            assert same(float(reported["value"]), share_of(numerator, denominator)), what
+            assert (int(reported["images_in_the_numerator"]), int(reported["images_in_the_denominator"]),
+                    int(reported["women_in_the_denominator"])) == (numerator, denominator, women), what
         for predicted_label, predicted_name in enumerate(CLASS_NAMES):
             for true_label, true_name in enumerate(CLASS_NAMES):
                 count = sum(1 for row in image_rows
                             if study_of(row) == study and row["predicted"] == predicted_label and row["label"] == true_label)
-                reported = number_row(made_up, run_name, study, "count_by_predicted_and_true", predicted_name, true_name)
+                reported = number_row(made_up, run_name, study, THE_COUNT, predicted_name, true_name)
                 assert float(reported["value"]) == count
+
+
+def test_each_wilson_interval_in_the_file_is_the_one_its_share_and_its_women_give(made_up):
+    shares = [row for row in made_up["numbers"] if row["statistic"] != THE_COUNT]
+    assert len(shares) == 3 * len(SHARPNESS) * 13
+    for row in shares:
+        share, women = float(row["value"]), int(row["women_in_the_denominator"])
+        if women == 0:
+            assert math.isnan(share) and row["wilson_interval_low"] == row["wilson_interval_high"] == "nan"
+            continue
+        plain_low, plain_high = plain_wilson(share, women)
+        assert float(row["wilson_interval_low"]) == pytest.approx(plain_low, abs=1e-12)
+        assert float(row["wilson_interval_high"]) == pytest.approx(plain_high, abs=1e-12)
+        assert float(row["wilson_interval_low"]) <= share <= float(row["wilson_interval_high"])
+        # the women of a denominator are never more than its images, nor more than the women of the study
+        assert women <= int(row["images_in_the_denominator"]) and women <= int(row["women_of_the_study"])
+    # a count is no share: it has no numerator, no denominator and no Wilson interval
+    for row in made_up["numbers"]:
+        if row["statistic"] == THE_COUNT:
+            assert [row[column] for column in ["images_in_the_numerator", "images_in_the_denominator", "women_in_the_denominator",
+                                               "wilson_interval_low", "wilson_interval_high"]] == [""] * 5
 
 
 def test_the_counts_of_each_study_equal_plain_counts_and_add_up(made_up):
@@ -258,6 +406,7 @@ def test_the_file_has_every_number_of_every_model_in_every_study_once(made_up):
     keys = [(row["study"], row["run_name"], row["statistic"], row["predicted_class"], row["true_class"]) for row in made_up["numbers"]]
     assert len(keys) == len(set(keys)) == 3 * len(SHARPNESS) * len(NAMES)
     assert made_up["record"]["numbers_written"] == len(keys)
+    assert made_up["record"]["studies"] == ["ALPHA", "BETA B", "GAMMA"]
 
 
 # --------------------------------------------------------------------------- the resampling
@@ -282,29 +431,29 @@ def test_a_draw_equals_the_plainest_computation_on_the_women_it_drew(made_up, st
         times_drawn = dict(zip(women_in_order, draw_weights_of_women(len(women_in_order), random_generator)))
         assert sum(times_drawn.values()) == len(women_in_order)            # the study keeps its number of women
         listed_as_often_as_drawn = [row for row in image_rows for _ in range(times_drawn[row["woman"]])]
-        expected = plain_measures(listed_as_often_as_drawn)
+        expected = plain_shares(listed_as_often_as_drawn)
         for position, (statistic, _predicted, true, _set) in enumerate(NAMES):
-            if statistic == "count_by_predicted_and_true":
+            if statistic == THE_COUNT:
                 continue
-            class_name = "" if true is None else CLASS_NAMES[true]
-            assert same(draws[run_name][draw_number, position], expected[(statistic, class_name)]), (draw_number, statistic, class_name)
+            numerator, denominator, _women = expected[(statistic, "" if true is None else CLASS_NAMES[true])]
+            assert same(draws[run_name][draw_number, position], share_of(numerator, denominator)), (draw_number, statistic, true)
 
 
-def test_the_run_s_intervals_are_the_percentiles_of_its_own_draws(made_up):
+def test_the_run_s_resampling_intervals_are_the_percentiles_of_its_own_draws(made_up):
     run_name, study = "densenet121_dino_seed0", "BETA B"
     _image_rows, predicted, labels, women = images_of_one_study(made_up, run_name, study)
     _values, draws = numbers_and_draws_of_one_study(
         {run_name: predicted}, labels, women, random_numbers_for_a_study(made_up["analysis_config"]["analysis_seed"], study),
         NUMBER_OF_DRAWS, 3)
     for position, (statistic, _predicted, true, _set) in enumerate(NAMES):
-        if statistic == "count_by_predicted_and_true":
+        if statistic == THE_COUNT:
             continue
         reported = number_row(made_up, run_name, study, statistic, true="" if true is None else CLASS_NAMES[true])
         existing = draws[run_name][:, position][~np.isnan(draws[run_name][:, position])]
         assert int(reported["draws_in_which_it_existed"]) == len(existing)
         low, high = np.percentile(existing, [2.5, 97.5])
-        assert float(reported["interval_low"]) == pytest.approx(low, abs=1e-12)
-        assert float(reported["interval_high"]) == pytest.approx(high, abs=1e-12)
+        assert float(reported["resampling_interval_low"]) == pytest.approx(low, abs=1e-12)
+        assert float(reported["resampling_interval_high"]) == pytest.approx(high, abs=1e-12)
 
 
 def test_each_study_has_its_own_random_numbers_kept_apart_from_the_other_purposes():
@@ -341,10 +490,14 @@ def fresh_config(made_up, tmp_path, **changes):
     return dict(made_up["config"], output_folder=os.path.join(str(tmp_path), "by_study_again"), **changes)
 
 
+def refused_and_nothing_written(config, message):
+    with pytest.raises(ValueError, match=message):
+        by_study_quietly(config)
+    assert not os.path.exists(config["output_folder"])
+
+
 def test_it_refuses_a_table_with_another_hash(made_up, tmp_path):
-    with pytest.raises(ValueError, match="not the expected table"):
-        by_study_quietly(fresh_config(made_up, tmp_path, table_sha256="0" * 64))
-    assert not os.path.exists(os.path.join(str(tmp_path), "by_study_again"))
+    refused_and_nothing_written(fresh_config(made_up, tmp_path, table_sha256="0" * 64), "not the expected table")
 
 
 def changed_table(made_up, tmp_path, change):
@@ -362,8 +515,16 @@ def analysed(table_rows):
 def test_it_refuses_a_table_that_lacks_an_analysed_image(made_up, tmp_path):
     def change(table_rows):
         table_rows.remove(analysed(table_rows)[0])
-    with pytest.raises(ValueError, match="1 of the .* analysed images are not in the table"):
-        by_study_quietly(changed_table(made_up, tmp_path, change))
+    refused_and_nothing_written(changed_table(made_up, tmp_path, change),
+                                "1 of the .* analysed images are not in the table")
+
+
+def test_it_refuses_a_table_with_an_image_of_the_partition_that_was_not_analysed(made_up, tmp_path):
+    def change(table_rows):
+        table_rows.append({"MASKED_IMG_ID": "ONE_MORE.jpg", "CC_ST": 0, "dataset": "test2",
+                           "STUDY": "GAMMA", "ID": "8000", "x1": 0, "x2": 10, "y1": 0, "y2": 10})
+    refused_and_nothing_written(changed_table(made_up, tmp_path, change),
+                                "not every image of the partition was analysed")
 
 
 def test_it_refuses_a_table_in_which_an_analysed_image_is_of_another_partition(made_up, tmp_path):
@@ -373,16 +534,16 @@ def test_it_refuses_a_table_in_which_an_analysed_image_is_of_another_partition(m
         for row in table_rows:
             if (row["STUDY"], row["ID"]) == woman:
                 row["dataset"] = "test"
-    with pytest.raises(ValueError, match="analysed images are not in the table as images of the partition test2"):
-        by_study_quietly(changed_table(made_up, tmp_path, change))
+    refused_and_nothing_written(changed_table(made_up, tmp_path, change),
+                                "analysed images are not in the table as images of the partition test2")
 
 
 def test_it_refuses_a_table_with_another_label_for_an_image(made_up, tmp_path):
     def change(table_rows):
         row = analysed(table_rows)[0]
         row["CC_ST"] = (int(row["CC_ST"]) + 1) % 3
-    with pytest.raises(ValueError, match="1 images have another label and 0 another woman"):
-        by_study_quietly(changed_table(made_up, tmp_path, change))
+    refused_and_nothing_written(changed_table(made_up, tmp_path, change),
+                                "1 images have another label and 0 another woman")
 
 
 def test_it_refuses_a_table_with_another_study_for_a_woman(made_up, tmp_path):
@@ -392,8 +553,8 @@ def test_it_refuses_a_table_with_another_study_for_a_woman(made_up, tmp_path):
             if (row["STUDY"], row["ID"]) == woman and row["dataset"] == "test2":
                 row["STUDY"] = "GAMMA"
     # The woman of a prediction file is her study together with her number, so another study is another woman.
-    with pytest.raises(ValueError, match="0 images have another label and [1-3] another woman"):
-        by_study_quietly(changed_table(made_up, tmp_path, change))
+    refused_and_nothing_written(changed_table(made_up, tmp_path, change),
+                                "0 images have another label and [1-3] another woman")
 
 
 def test_the_study_lookup_refuses_a_woman_with_images_in_two_studies():
@@ -404,10 +565,14 @@ def test_the_study_lookup_refuses_a_woman_with_images_in_two_studies():
 
 
 def test_the_study_comes_from_the_image_s_name_and_not_from_the_order_of_rows():
-    table_rows = [{"image_name": "b.jpg", "partition": "test2", "label": 1, "woman": "v", "study": "GAMMA"},
-                  {"image_name": "c.jpg", "partition": "train", "label": 0, "woman": "u", "study": "ALPHA"},
-                  {"image_name": "a.jpg", "partition": "test2", "label": 0, "woman": "w", "study": "ALPHA"}]
-    assert study_of_each_image(["a.jpg", "b.jpg"], np.array([0, 1]), ["w", "v"], table_rows, "test2") == ["ALPHA", "GAMMA"]
+    # The table's rows are in another order than the images, and the studies are in no order at all.
+    table_rows = [{"image_name": "b.jpg", "partition": "test2", "label": 1, "woman": "v", "study": "ALPHA"},
+                  {"image_name": "e.jpg", "partition": "train", "label": 0, "woman": "u", "study": "ALPHA"},
+                  {"image_name": "d.jpg", "partition": "test2", "label": 2, "woman": "x", "study": "ALPHA"},
+                  {"image_name": "a.jpg", "partition": "test2", "label": 0, "woman": "w", "study": "GAMMA"},
+                  {"image_name": "c.jpg", "partition": "test2", "label": 0, "woman": "y", "study": "BETA B"}]
+    studies = study_of_each_image(["a.jpg", "b.jpg", "c.jpg", "d.jpg"], np.array([0, 1, 0, 2]), ["w", "v", "y", "x"], table_rows, "test2")
+    assert studies == ["GAMMA", "ALPHA", "BETA B", "ALPHA"]
 
 
 def test_it_refuses_prediction_files_that_are_not_those_of_the_analysis(tmp_path):
@@ -433,6 +598,7 @@ def test_it_refuses_an_analysis_that_left_out_the_images_whose_box_was_cut(tmp_p
         json.dump(effective, config_file)
     with pytest.raises(ValueError, match="written for an analysis of all images"):
         by_study_quietly(made_up["config"])
+    assert not os.path.exists(made_up["config"]["output_folder"])
 
 
 def test_it_refuses_an_output_folder_that_is_not_empty(made_up):
@@ -465,7 +631,7 @@ def test_the_configs_of_the_five_seeds_differ_in_the_seed_only():
 
 def test_nothing_that_is_written_or_printed_names_a_woman_or_an_image(made_up):
     output_folder = made_up["config"]["output_folder"]
-    names_of_women = {row["woman"] for row in made_up["rows"]} | {row["woman"].split("|")[1] for row in made_up["rows"]}
+    names_of_women = {row["woman"] for row in made_up["rows"]}
     texts = {"printed": made_up["printed"]}
     for file_name in sorted(os.listdir(output_folder)):
         if file_name in ["pip_freeze.txt", "environment.json"]:
@@ -474,9 +640,8 @@ def test_nothing_that_is_written_or_printed_names_a_woman_or_an_image(made_up):
     assert sorted(texts.keys()) == ["by_study.csv", "by_study_record.json", "by_study_report.txt", "counts_by_study.csv",
                                     "effective_config.json", "printed", "run_start.json"]
     for name, text in texts.items():
-        assert "MADE_UP_" not in text, name                      # no image name
-        assert not any(woman in text for woman in names_of_women if "|" in woman), name
-    assert "OTHER_" not in "".join(texts.values())
+        assert "MADE_UP_" not in text and "OTHER_" not in text, name            # no image name
+        assert not any(woman in text for woman in names_of_women), name         # no woman
 
 
 def test_the_report_shows_every_study_and_every_model(made_up):
@@ -487,6 +652,9 @@ def test_the_report_shows_every_study_and_every_model(made_up):
         assert run_name in report
     for title in ["Normal against the two other classes", "Severe against the two other classes", "Accuracy over the three classes"]:
         assert title in report
-    # a number of the report is the number of the file, rounded
+    # a share of the report is the share of the file with its counts and its Wilson interval, rounded
     row = number_row(made_up, "resnet50_dino_seed0", "ALPHA", "sensitivity", true="Severe")
-    assert f"{float(row['value']):.3f} [{float(row['interval_low']):.3f}, {float(row['interval_high']):.3f}]" in report
+    assert (f"{row['images_in_the_numerator']}/{row['images_in_the_denominator']} = {float(row['value']):.3f} "
+            f"[{float(row['wilson_interval_low']):.3f}, {float(row['wilson_interval_high']):.3f}]") in report
+    row = number_row(made_up, "resnet50_dino_seed0", "GAMMA", "accuracy")
+    assert f"{float(row['value']):.3f} [{float(row['wilson_interval_low']):.3f}, {float(row['wilson_interval_high']):.3f}]" in report
