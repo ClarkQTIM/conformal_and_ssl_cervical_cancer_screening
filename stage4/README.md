@@ -32,6 +32,7 @@ nothing.
 | `table_over_seeds.py` | Reads the finished analyses of several training seeds and puts their comparisons between the two arms side by side, with mean and standard deviation over the seeds (plan, section 9.8). Descriptive: no test |
 | `set_table.py` | For each split one table of counts by predicted class, true class and SET (which classes are in it); everything the reviewers' items 3 to 6 need read off that table; and item 7 read off the table of predicted by true class |
 | `reviewer_additions.py` | Pointed at a finished analysis of the six experiments: checks that it reads the same prediction files, images and splits, computes the reviewers' additions with the same resamplings, and writes them after the six experiments' report (plan, section 9.10 and amendment 3). Descriptive: no test |
+| `by_study.py` | Pointed at a finished analysis of the six experiments and at the table: finds the study of each analysed image by its name, and gives sensitivity, specificity and predictive values of each class within each study, with intervals from resampling the study's women (plan, amendment 7). No split, no prediction set, no test |
 
 ## How a number comes about
 
@@ -223,6 +224,45 @@ There is a config for each finished analysis: seed 0 (the primary one), seed 0 w
 seeds 1 to 4. The plan reports the additions for the seed 0 models; the others are there so that the same
 command can be run on them. With free cores a run takes about as long as the analysis itself.
 
+### 5. The classification measures within each study (plan, amendment 7)
+
+Reviewer item 7 asks for the classification measures "particularly for the Severe class and smaller
+subgroups". Section 4 gives them on all images. `by_study.py` gives them within each study (the column
+`STUDY` of the table): the reading of "smaller subgroups" that Chris approved on 2026-11-27, after the
+overall results and the number of `test2` images and women in each study had been seen, and before any
+result by study existed.
+
+```
+python stage4/by_study.py --config configs/stage4_by_study_seed0.json
+```
+
+- **Where the study comes from.** The prediction files hold no study. The script reads the table that
+  `stage2/build_input_list.py` read (checking its SHA-256) and finds each analysed image in it by image
+  name. It stops unless every image is there as a `test2` image with the label and the woman of the
+  prediction files. It also stops unless the prediction files are those of the finished analysis.
+- **The numbers.** For each study and each model, the images of the study are counted by predicted and
+  true class, and item 7's function (`statistics_of_confusion_tables` in `set_table.py`) reads
+  sensitivity, specificity, the two predictive values of each class and the accuracy off that table.
+- **The intervals.** The women of a study are drawn with replacement, as many as the study has, as often
+  as the analysis resampled (10,000 times). Each study has its own stream of random numbers. This is NOT
+  the resampling of the six experiments, in which all women are drawn together and a study's size would
+  change from draw to draw. A number that does not exist in a draw (no image predicted as the class, for
+  example) is left out of that draw; the file says in how many draws each number existed.
+- **How to read them.** They are descriptive: nothing is tested, and neither arms nor studies are
+  compared. A predictive value depends on the class mix, which differs widely between the studies. No
+  number is left out for standing on few images; the counts and the interval are shown with it.
+
+| File | What it holds | May it leave the server? |
+|---|---|---|
+| `by_study_report.txt` | the counts and the measures as tables, for reading | yes |
+| `by_study.csv` | every number of every model in every study: value, interval, in how many draws it existed | yes |
+| `counts_by_study.csv` | images and women of each study, in all and by class | yes |
+| `by_study_record.json` | which analysis and which table (with SHA-256), what was checked, settings, timings | yes |
+| `effective_config.json`, `environment.json`, `pip_freeze.txt`, `run_start.json` | the settings and the software | yes |
+
+No file names a woman or an image. There is a config for each of seeds 0 to 4; a run takes well under a
+minute.
+
 ## Tests
 
 `tests/test_stage4_conformal.py`, `test_stage4_splits.py`, `test_stage4_count_table.py`,
@@ -265,6 +305,14 @@ Among them:
   they read, and say which;
 - `report_of_everything.txt` begins with the six experiments' report, byte for byte;
 - no file but `splits.csv` names a woman or an image, and nothing is written into the analysis's folder.
+
+`tests/test_stage4_by_study.py` (28 tests): ten images whose sensitivity, specificity and predictive
+values can be followed by hand; a made-up study spread over three studies, whose reported values and
+counts equal a second computation written in the plainest way; one resampling equal to that computation
+on the women it drew, all of them women of the study; with a single study that holds every image, the
+values are those `reviewer_additions.py` reports for all images; and the refusals (another table, a table
+that lacks an image or gives it another label, woman or partition, prediction files that are not those of
+the analysis, a folder that is not empty).
 
 ## Not here yet
 
