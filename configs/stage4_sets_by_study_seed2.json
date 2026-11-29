@@ -1,0 +1,6 @@
+{
+  "six_experiments_folder": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage4/six_experiments_seed2",
+  "table_csv": "/scratch90/chris_/ssl_conformal_pave/csvs/SEED_three_class_ground_truths.csv",
+  "table_sha256": "7b26a7ae9cf8e814cf1f7d002e76560e450790568606f79bc06445e2d93a1757",
+  "output_folder": "/scratch90/chris_/ssl_conformal_minimal_reproduction_outputs/stage4/sets_by_study_seed2"
+}

@@ -33,6 +33,7 @@ nothing.
 | `set_table.py` | For each split one table of counts by predicted class, true class and SET (which classes are in it); everything the reviewers' items 3 to 6 need read off that table; and item 7 read off the table of predicted by true class |
 | `reviewer_additions.py` | Pointed at a finished analysis of the six experiments: checks that it reads the same prediction files, images and splits, computes the reviewers' additions with the same resamplings, and writes them after the six experiments' report (plan, section 9.10 and amendment 3). Descriptive: no test |
 | `by_study.py` | Pointed at a finished analysis of the six experiments and at the table: finds the study of each analysed image by its name, and gives sensitivity, specificity and predictive values of each class within each study, with intervals from resampling the study's women (plan, amendment 7). No split, no prediction set, no test |
+| `sets_by_study.py` | Pointed at the same two things: builds the prediction sets of the paper's version with the splits and the q̂ of the six experiments, groups the evaluation images by study, and gives each study's coverage and mean set length, each next to what the study's class mix alone would give (plan, amendment 8). No test |
 
 ## How a number comes about
 
@@ -279,6 +280,62 @@ python stage4/by_study.py --config configs/stage4_by_study_seed0.json
 No file names a woman or an image. There is a config for each of seeds 0 to 4; a run takes well under a
 minute.
 
+### 6. Coverage and mean set length within each study (plan, amendment 8)
+
+`by_study.py` showed that the images a model predicts as Normal are almost all of one study. The paper's
+statements about set length are made by predicted class, and the 0.90 of conformal prediction holds over
+all of `test2`, not within a study. `sets_by_study.py` therefore gives, for each study, how often its
+images are covered and how long their sets are. Chris approved it on 2026-11-29, after the classification
+measures by study had been seen and before any coverage or set length by study existed.
+
+```
+python stage4/sets_by_study.py --config configs/stage4_sets_by_study_seed0.json
+```
+
+- **The sets are those of the six experiments.** The script reads the prediction files and draws the splits
+  as `reviewer_additions.py` does, and stops unless they are those of the finished analysis (the split file
+  byte for byte). In each split it calibrates on the calibration images of ALL studies, with the paper's
+  version only (one q̂ for all classes), and builds the set of every evaluation image with the functions of
+  `conformal.py`. Only then are the evaluation images grouped by study. The study of an image comes from
+  the table, by image name, with the functions of `by_study.py`.
+- **The two numbers of a study.** *Coverage:* of the study's evaluation images, the share whose set holds
+  the true class. *Mean set length:* over the study's evaluation images whose set is not empty; the empty
+  sets are counted next to it. Both are computed within a split and averaged over the splits in which the
+  study has an evaluation image.
+- **Expected from the class mix.** A study's coverage is an average of the coverages of its classes,
+  weighted by its class mix, and the mix differs widely between the studies. So each number stands next to
+  the number the mix alone would give: within a split, the sum over the three true classes of (the share of
+  the study's evaluation images that are of the class) times (that class's coverage over all evaluation
+  images of the split). For the set length the same, among the images whose set is not empty. The file has
+  the observed number, the expected one, and observed minus expected (taken within the split, then
+  averaged). Two things to know when reading a difference: "all evaluation images" include the study's
+  own, so the difference of the study that holds most Normal images is pulled towards zero; and in every
+  split the studies' differences, each multiplied by the study's images, add up to exactly zero. The script
+  checks the latter and stops if it does not hold.
+- **Not computed** (amendment 8, point 3): the version with one q̂ per class; anything by true class within
+  a study (one study has 7 women whose most severe label is Normal); any test or comparison.
+- **The intervals.** Every number has the resampling interval of the rest of Stage 4: all women are drawn
+  with the random numbers of the six experiments, and everything is computed again, q̂ included. For the
+  coverage of a study the file also has Wilson's score interval with the study's women as sample size; it
+  takes the sets as given and knows nothing of the uncertainty of q̂. Which of the two a table of the paper
+  shows is decided in the plan (amendment 8, point 6).
+- **The rows for all studies together** (`(all studies)` in the column `study`) hold the coverage of all
+  images, and coverage and mean set length by true class: the classes' numbers that the expected values are
+  made from. They are the numbers `additions.csv` holds under the same names, digit for digit, intervals
+  included, because the splits and the draws are the same. That is checked in the tests, and can be checked
+  on the real files.
+
+| File | What it holds | May it leave the server? |
+|---|---|---|
+| `sets_by_study_report.txt` | the numbers as tables, for reading | yes |
+| `sets_by_study.csv` | every number of every model in every study: value, resampling interval, Wilson's interval (coverage of a study), in how many splits and draws it existed | yes |
+| `counts_by_study.csv` | images and women of each study, in all and by class, and how many of them are in the evaluation part of a split | yes |
+| `sets_by_study_record.json` | which analysis and which table (with SHA-256), what was checked, settings, timings | yes |
+| `effective_config.json`, `environment.json`, `pip_freeze.txt`, `run_start.json` | the settings and the software | yes |
+| `splits.csv` | which woman calibrates in which split | **no: it names women** |
+
+There is a config for each of seeds 0 to 4.
+
 ## Tests
 
 `tests/test_stage4_conformal.py`, `test_stage4_splits.py`, `test_stage4_count_table.py`,
@@ -332,6 +389,18 @@ images; and the refusals (another table, a table that lacks an image, holds one 
 gives an image another label, woman or partition, prediction files that are not those of the analysis, a
 folder that is not empty). The made-up studies are interleaved on purpose: with one study after the
 other, code that took the study by position and not by image name passed every test.
+
+`tests/test_stage4_sets_by_study.py` (35 tests): eight images in two studies whose coverage, mean set
+length, expected numbers and differences can be followed by hand; the differences, weighted by the
+studies' images, add up to zero, and the script's check of that notices expected numbers that are off, in the function
+and in a whole run; a
+split without the study is left out of its average; the tables by study, added up over the studies, are the
+tables `set_table.py` counts for the additions, with the same thresholds; the reported values of a made-up
+study in four studies (one of them a single woman) equal a second computation written in the plainest way,
+in which every image is given the number of its own class; one resampling equals that computation on the
+women it drew; the numbers of all studies together are those in `additions.csv`, digit for digit; with a
+single study every difference is zero; and the refusals (another table, prediction files or splits that are
+not those of the analysis, a folder that is not empty).
 
 ## Not here yet
 
