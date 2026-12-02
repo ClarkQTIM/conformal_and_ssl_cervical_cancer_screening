@@ -1,6 +1,6 @@
 # SSL + conformal prediction: minimal reproduction
 
-A redo of the study behind *Lessons Learned Applying Self-Supervision and Conformal Prediction to Cervical Cancer Screening*, with the problems the audit found fixed in the design. The plan is `HANDOFF_REDO.md` (2026-11-12). The running record of methods, paths and decisions is `paper_walkthrough.md`.
+A redo of the study behind *Lessons Learned Applying Self-Supervision and Conformal Prediction to Cervical Cancer Screening*, with the problems the audit found fixed in the design. The plan is `docs/HANDOFF_REDO.md` (2026-11-12). The running record of methods, paths and decisions is `docs/paper_walkthrough.md`.
 
 **Status: Stage 1 (DINOv1 pretraining), parts 1 and 2.** Part 1: the copied DINO code, the manifest builder, the dataset, the backbones. Part 2: the training script, its records and checkpoints, the speed measurement and the launch scripts. The manifest's SHA-256 and the number of data-loading workers are given on the command line when a run starts.
 

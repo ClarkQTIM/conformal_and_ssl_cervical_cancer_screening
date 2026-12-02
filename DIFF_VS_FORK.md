@@ -90,7 +90,7 @@
 
 - **Why.** Audit findings T1 and T2; handoff section 4. The redo has one input definition for every stage: per-image min–max, no mean/sd. The min–max step itself is not in this class. It runs on the whole image before the crops, in `stage1/pretrain_dataset.py`, using `common/intensity.py` ("option A", Chris, 2026-11-12).
 - **Everything else in the class is the fork's:** random-resized crops (bicubic), horizontal flip, Gaussian blur, and the colour jitter, grayscale and solarization lines commented out as the fork has them (T13; Chris, 2026-11-12: "leave DINO as the repo has it").
-- **Checked against the 2024 records.** `tests/test_pretrain_dataset.py` compares the printed form of the redo's transforms with each 2024 run's saved `training_transform`. They are equal apart from the `Normalize` line and one wording difference described in section 4.
+- **Checked against the 2024 records.** `tests/test_stage1_pretrain_dataset.py` compares the printed form of the redo's transforms with each 2024 run's saved `training_transform`. They are equal apart from the `Normalize` line and one wording difference described in section 4.
 
 ## 3. Fork code that is not carried over
 
@@ -100,7 +100,7 @@
 | 295–304 | choice between an image folder and a CSV | the manifest (`stage1/build_manifest.py`) | T3, T12: one checked list of images |
 | 317–433 | backbone construction, eight branches chosen by name | `common/backbones.py`, three explicit functions | T5: ResNet50 now starts from supervised ImageNet weights; ViT, XCiT and HuggingFace branches are not used by this study |
 | 591–661 | `save_views`, `save_single_image_views` | nothing | see C2 |
-| 158–256 | argument parser with default values | `stage1/config.py`, `configs/stage1_*.json` | every setting is a named field with no default; `tests/test_config.py` compares the values with the 2024 `training_args`. Two things are required on the command line and recorded in `run_starts.jsonl`: the manifest's SHA-256, and `num_workers` (10 in 2024), which is a speed setting |
+| 158–256 | argument parser with default values | `stage1/config.py`, `configs/stage1_*.json` | every setting is a named field with no default; `tests/test_stage1_config.py` compares the values with the 2024 `training_args`. Two things are required on the command line and recorded in `run_starts.jsonl`: the manifest's SHA-256, and `num_workers` (10 in 2024), which is a speed setting |
 | 259–264 | start of `train_dino` | `main` in `stage1/pretrain_dino.py` | `init_distributed_mode`, `fix_random_seeds` and `cudnn.benchmark = True` are kept; the print of the git state is replaced by the clean-repo check and `run_starts.jsonl` |
 | 266–269, 555–566 | loss-based stopping rule | nothing | T4: a fixed number of epochs |
 | 272–293 | building the transform and saving its text | `build_dino_augmentation`, `describe_dino_augmentation`, `effective_transforms.json` | the record now also holds the blur settings, which the printed text hides |

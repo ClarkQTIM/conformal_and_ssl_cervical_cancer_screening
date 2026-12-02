@@ -13,7 +13,7 @@ The file has two parts:
   "run"   what this redo adds: which architecture, which manifest, where to write.
   "dino"  the DINO settings, under the SAME NAMES the fork's arguments had, so the
           file can be compared key by key with a 2024 `training_args` record
-          (tests/test_config.py does exactly that).
+          (tests/test_stage1_config.py does exactly that).
 
 Two things are deliberately NOT in the file. They are given on the command line
 when a run is started, and written into the run's records:

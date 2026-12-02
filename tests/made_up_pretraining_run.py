@@ -4,7 +4,7 @@ Made-up records of a pretraining run, for the tests of stage2/check_pretraining_
 Why: the checker reads the files a real run writes. A real run needs a GPU and
 patient images, so the tests write the same files with invented values. The
 field names are the ones stage1/pretrain_dino.py writes; a test in
-test_check_pretraining_runs.py fails if that script stops writing one of them.
+test_stage2_check_pretraining_runs.py fails if that script stops writing one of them.
 
 The made-up run is small enough to check by hand:
 

@@ -1,5 +1,7 @@
 # Paper walkthrough: redo of the SSL + conformal prediction study
 
+**Note of 2026-12-02.** This file and `HANDOFF_REDO.md` now live in `docs/`. On that day the test files that had no stage in their name (for example `test_intensity.py`, `test_woman_id.py`, `test_config.py`) were renamed to `test_stage1_...`, `test_stage2_...` or `test_common_...`. The text below keeps the names that were in use when it was written.
+
 **What this is.** The running record of the redo: what was done, with which settings, where everything is, and who decided what. The paper's Methods and the response letter are written from this document. It is updated at each gate and whenever a result arrives.
 
 **Rules for this document.**

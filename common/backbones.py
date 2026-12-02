@@ -36,7 +36,7 @@ def build_densenet121(load_imagenet_weights):
 
     With `pretrained=True`, MONAI downloads torchvision's supervised ImageNet
     weights for DenseNet121 and renames them to its own layer names. A test
-    (tests/test_backbones.py) checks that every tensor arrived.
+    (tests/test_common_backbones.py) checks that every tensor arrived.
 
     The arguments are the fork's (main_dino.py lines 361-374). The last layer,
     which maps 1024 features to 1000 ImageNet classes, is replaced by a layer

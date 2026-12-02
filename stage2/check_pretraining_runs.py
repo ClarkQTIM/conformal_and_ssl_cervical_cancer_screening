@@ -156,7 +156,7 @@ from stage1.config import list_config_differences
 # How closely a logged learning rate or weight decay must agree with the
 # schedule, as a fraction of the value. The logged number is a running mean of
 # the schedule's own numbers, so only the rounding of the last digits can
-# differ. tests/test_schedules_match_2024_logs.py uses the same allowance for
+# differ. tests/test_stage1_schedules_match_2024_logs.py uses the same allowance for
 # the 2024 logs.
 ALLOWED_RELATIVE_DIFFERENCE = 1e-9
 
