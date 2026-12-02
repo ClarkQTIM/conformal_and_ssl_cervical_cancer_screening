@@ -330,8 +330,11 @@ def main():
         "input_list_sha256": hashes["input_list_sha256"],
         "steps": [],
     }
-    # a test that continues adds its own record and leaves the first one as it is
-    record_name = "end_to_end_record.json" if starts_at_the_first_step else f"end_to_end_record_from_{arguments.start_at.replace(' ', '_')}.json"
+    # A test that continues adds its own record, named after its first step and the time, and leaves earlier records as they are.
+    if starts_at_the_first_step:
+        record_name = "end_to_end_record.json"
+    else:
+        record_name = f"end_to_end_record_from_{arguments.start_at.replace(' ', '_')}_{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.json"
     record_path = os.path.join(arguments.output_folder, record_name)
     for step in steps[STEP_NAMES.index(arguments.start_at):]:
         print(f"  {step['name']} ...", flush=True)
