@@ -47,7 +47,7 @@ each stage checks the file against it, as in a real run.
 Everything it writes goes into the output folder, which must not exist and must not lie inside
 the repo: nothing is written into the repo or into the output folders of the real runs.
 `logs/<step>.log` holds what a step printed, and `end_to_end_record.json` the commit, the
-commands and how long each took.
+commands, how long each took and, if a step failed, which one. A step that fails stops the test.
 
 The GPU
 -------
@@ -278,21 +278,18 @@ def last_lines(path, how_many):
 
 
 def run_step(step, log_folder, environment):
-    """Run one step from the repo root, with what it prints written to its log. Returns (seconds it took, path of the log).
+    """Run one step from the repo root, with what it prints added to its log. Returns (seconds, path of the log, exit code).
 
-    A step that fails stops the test: the end of its log is printed and no later step runs.
+    The log is added to and never overwritten: if a step is run a second time in the same output
+    folder, what its first attempt printed stays above a line that marks the new start.
     """
     log_path = os.path.join(log_folder, step["name"].replace(" ", "_").replace("-", "_") + ".log")
     started = time.time()
-    with open(log_path, "w") as log_file:
+    with open(log_path, "a") as log_file:
+        log_file.write(f"==== started {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(started))}: {' '.join(step['command'])}\n")
+        log_file.flush()
         finished = subprocess.run(step["command"], cwd=REPO_ROOT, env=environment, stdout=log_file, stderr=subprocess.STDOUT)
-    seconds = time.time() - started
-    if finished.returncode != 0:
-        print(f"FAILED: {step['name']} after {seconds:.0f} s (exit code {finished.returncode}). The end of {log_path}:")
-        for line in last_lines(log_path, 40):
-            print("    " + line)
-        raise RuntimeError(f"the step {step['name']!r} failed; no later step was run")
-    return seconds, log_path
+    return time.time() - started, log_path, finished.returncode
 
 
 def main():
@@ -333,16 +330,26 @@ def main():
         "input_list_sha256": hashes["input_list_sha256"],
         "steps": [],
     }
-    for step in steps[STEP_NAMES.index(arguments.start_at):]:
-        print(f"  {step['name']} ...", flush=True)
-        seconds, log_path = run_step(step, folders["logs"], environment)
-        closing_lines = last_lines(log_path, 1)
-        print(f"  {step['name']}: finished in {seconds:.0f} s. Its last line: {closing_lines[0] if closing_lines else '(nothing printed)'}")
-        record["steps"].append({"name": step["name"], "command": step["command"], "seconds": round(seconds, 1), "log": log_path})
-
     # a test that continues adds its own record and leaves the first one as it is
     record_name = "end_to_end_record.json" if starts_at_the_first_step else f"end_to_end_record_from_{arguments.start_at.replace(' ', '_')}.json"
-    write_json_file(os.path.join(arguments.output_folder, record_name), record)
+    record_path = os.path.join(arguments.output_folder, record_name)
+    for step in steps[STEP_NAMES.index(arguments.start_at):]:
+        print(f"  {step['name']} ...", flush=True)
+        seconds, log_path, exit_code = run_step(step, folders["logs"], environment)
+        record["steps"].append({"name": step["name"], "command": step["command"], "seconds": round(seconds, 1),
+                                "log": log_path, "exit_code": exit_code})
+        if exit_code != 0:
+            # A step that fails stops the test: the end of its log is shown and no later step runs.
+            record["failed_at_step"] = step["name"]
+            write_json_file(record_path, record)
+            print(f"FAILED: {step['name']} after {seconds:.0f} s (exit code {exit_code}). The end of {log_path}:")
+            for line in last_lines(log_path, 40):
+                print("    " + line)
+            raise SystemExit(f"RESULT: the step {step['name']!r} failed; no later step was run.")
+        closing_lines = last_lines(log_path, 1)
+        print(f"  {step['name']}: finished in {seconds:.0f} s. Its last line: {closing_lines[0] if closing_lines else '(nothing printed)'}")
+
+    write_json_file(record_path, record)
     pictures = sorted(name for name in os.listdir(folders["figures"]) if name.endswith(".png"))
     print(f"RESULT: all {len(record['steps'])} steps finished; {len(pictures)} pictures in {folders['figures']}.")
 
