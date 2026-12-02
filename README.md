@@ -21,7 +21,8 @@ Section numbers are those of the revised manuscript. Output folders are under `s
 | 5.2.1, coverage and set length within each study | `stage4/sets_by_study.py` | `configs/stage4_sets_by_study_seed0.json` | `stage4/sets_by_study_seed0/` | `stage4/README.md`, step 6 |
 | 5.5, the five training runs | the four scripts above with `seed<k>` configs; `stage4/table_over_seeds.py` | `configs/stage4_*_seed<k>.json`, `configs/stage4_table_over_seeds.json` | `stage4/*_seed<k>/`, `stage4/table_over_seeds/` | `stage4/README.md`, step 3 |
 | Figures 1 and 2 | `stage4/paper_figures.py` | none: `--analysis-folder`, `--output-folder` | `stage4/paper_figures_seed0_v2/` | the script's first lines |
-| The tables and the numbers in the text | not here yet (stage 5) | | | |
+| Every table of the main text and of the supplement | `stage5/make_tables.py` | `configs/stage5_tables.json` | `stage5/tables_v1/` | `stage5/README.md` |
+| The numbers in the running text | not here yet (stage 5, next step) | | | |
 
 Each stage reads only the saved outputs of the stage before it, checks them against the SHA-256 that stage recorded, and writes the git commit next to its own outputs.
 
@@ -45,6 +46,7 @@ Each stage reads only the saved outputs of the stage before it, checks them agai
 | `stage2/` | Fine-tuning: input list, image steps, networks and starting weights, seeding, the run script, and the checks of runs. See `stage2/README.md`. |
 | `stage3/` | Predictions: one plain pass and 50 seeded Monte Carlo passes per image, and the prediction file. See `stage3/README.md`. |
 | `stage4/` | The analysis: the paper's six experiments redone from the prediction files, with splits by woman, the conformal procedure, intervals and tests from resampling women. See `stage4/README.md`. |
+| `stage5/` | The tables: every table of the manuscript and its supplement written from the saved outputs of stage 4, and a check of the manuscript's typed tables against them. See `stage5/README.md`. |
 | `launch/` | Small shell scripts that start a command on one GPU. |
 | `end_to_end/` | One script that runs every stage once on tiny inputs, each stage reading what the one before it wrote. See step 4 below. |
 | `configs/` | Settings, as JSON files with fixed sets of keys. |
