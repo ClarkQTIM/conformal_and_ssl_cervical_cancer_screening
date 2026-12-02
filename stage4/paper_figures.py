@@ -16,19 +16,28 @@ Usage:
         [--conformal-version marginal]
 
 It writes `<architecture>_<arm>_setlength_heatmap.png` and `<architecture>_<arm>_stacked_gt_dist.png` for each model, and `figures_record.json`, which
-names the numbers file it read and its SHA-256.
+names the numbers file it read and its SHA-256, the git commit of the code, and the SHA-256 of this script.
+Like the other scripts, it refuses to start when the clone holds a changed or untracked file.
 """
 import argparse
 import csv
 import hashlib
 import json
 import os
+import sys
+from pathlib import Path
 
 import matplotlib
 
 matplotlib.use("Agg")  # draw to files; no screen is needed
 import matplotlib.pyplot as plt
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+from common.run_records import current_git_commit_of_clean_repo  # noqa: E402
+
+SCRIPT_IN_REPO = "stage4/paper_figures.py"
 MEAN_LENGTH = "mean_length_of_nonempty_sets_by_predicted_and_true"
 NUMBER_OF_IMAGES = "nonempty_sets_by_predicted_and_true"
 CLASS_ORDER = ["Normal", "Indeterminate", "Severe"]
@@ -181,12 +190,31 @@ def draw_stacked_bars(bars_of_model, output_path):
     plt.close(figure)
 
 
+def figures_record(numbers_path, conformal_version, pictures, git_commit):
+    """Return what ties the pictures to their sources: the numbers file, and the code that drew them.
+
+    Why the commit and the script's own SHA-256: until 2026-12-02 the record named the numbers file
+    alone. Which version of this script had drawn the paper's pictures could then only be settled by
+    comparing the times of files, which is not a record.
+    """
+    return {
+        "numbers_file": os.path.abspath(numbers_path),
+        "numbers_file_sha256": sha256_of_file(numbers_path),
+        "conformal_version": conformal_version,
+        "git_commit": git_commit,
+        "script": SCRIPT_IN_REPO,
+        "script_sha256": sha256_of_file(REPO_ROOT / SCRIPT_IN_REPO),
+        "pictures": pictures,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--analysis-folder", required=True, help="a finished analysis: the folder that holds numbers.csv")
     parser.add_argument("--output-folder", required=True, help="a folder that does not exist yet")
     parser.add_argument("--conformal-version", default="marginal", choices=["marginal", "class_conditional"])
     arguments = parser.parse_args()
+    git_commit = current_git_commit_of_clean_repo(REPO_ROOT)  # stops unless the code on disk is exactly a commit
 
     numbers_path = os.path.join(arguments.analysis_folder, "numbers.csv")
     cells = read_cells(numbers_path, arguments.conformal_version)
@@ -206,12 +234,7 @@ def main():
         name = f"{model[0]}_{model[1]}_stacked_gt_dist.png"
         draw_stacked_bars(bars[model], os.path.join(arguments.output_folder, name))
         written.append(name)
-    record = {
-        "numbers_file": os.path.abspath(numbers_path),
-        "numbers_file_sha256": sha256_of_file(numbers_path),
-        "conformal_version": arguments.conformal_version,
-        "pictures": written,
-    }
+    record = figures_record(numbers_path, arguments.conformal_version, written, git_commit)
     with open(os.path.join(arguments.output_folder, "figures_record.json"), "w") as opened:
         json.dump(record, opened, indent=2)
     print(f"Wrote {len(written)} pictures and figures_record.json to {arguments.output_folder}.")
