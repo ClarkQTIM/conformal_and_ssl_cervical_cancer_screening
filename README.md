@@ -46,6 +46,7 @@ Each stage reads only the saved outputs of the stage before it, checks them agai
 | `stage3/` | Predictions: one plain pass and 50 seeded Monte Carlo passes per image, and the prediction file. See `stage3/README.md`. |
 | `stage4/` | The analysis: the paper's six experiments redone from the prediction files, with splits by woman, the conformal procedure, intervals and tests from resampling women. See `stage4/README.md`. |
 | `launch/` | Small shell scripts that start a command on one GPU. |
+| `end_to_end/` | One script that runs every stage once on tiny inputs, each stage reading what the one before it wrote. See step 4 below. |
 | `configs/` | Settings, as JSON files with fixed sets of keys. |
 | `tests/` | Small tests with expected values that can be checked by hand. A file is named after the folder whose code it checks: `test_stage1_...`, `test_common_...`, and so on. |
 | `docs/` | The plan of the redo (`HANDOFF_REDO.md`), the running record of its first days (`paper_walkthrough.md`), which commit produced which outputs (`COMMITS.md`), and which output folders the paper uses (`OUTPUTS.md`). |
@@ -80,3 +81,13 @@ Without the download tests: `python -m pytest -v -m "not needs_internet"`.
 ### 3. Run a stage
 
 Each stage has its own instructions: `stage1/README.md`, `stage2/README.md`, `stage3/README.md`, `stage4/README.md`.
+
+### 4. Run every stage once on tiny inputs
+
+```bash
+python end_to_end/smoke_test.py --gpu-index <the number nvidia-smi shows> --output-folder <an absolute path that does not exist yet>
+```
+
+Pretraining (ResNet50, 200 images, 2 epochs), fine-tuning of both arms (16 images per class, 2 epochs), predictions of 16 validation images per class, the analysis and the two figures, in that order, each step reading what the step before it wrote. It uses the smoke-test configs of the stages with other output folders, reads the existing manifest and input list without changing them, and writes only into the folder given. `--gpu-index` has no default; on a shared server, check which cards are yours first.
+
+It shows that this clone runs from start to finish. It does not show that the paper's numbers are reproduced: the networks are barely trained and no image of a test set is read. The script's first lines say what each step does and which fields of the configs change.
