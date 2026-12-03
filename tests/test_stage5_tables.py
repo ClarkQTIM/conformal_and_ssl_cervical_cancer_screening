@@ -68,7 +68,7 @@ def test_the_row_of_all_studies_is_the_analysis_record_and_the_sum_of_the_studie
 def test_auc_table_puts_the_supervised_arm_first_and_gives_ssl_minus_sl():
     table = tables_of_classification.ssl_sl_performance(made_up_outputs(0)["comparisons"])
     assert csv_row(table, model="DenseNet121", **{"class": "Normal"}) == {
-        "model": "DenseNet121", "class": "Normal", "sl": "0.800", "ssl": "0.850", "difference": "0.050",
+        "model": "DenseNet121", "class": "Normal", "sl": "0.800", "ssl": "0.850", "difference": "+0.050",
         "interval_low": "0.010", "interval_high": "0.090", "p": "0.020", "adjusted_p": "0.120"}
     assert r"DenseNet121 & Normal & 0.800 & 0.850 & $+0.050$ [$0.010$, $0.090$] & 0.020 & 0.120 \\" in tex(table)
     assert len(table.rows) == 6
@@ -204,9 +204,10 @@ def test_predicted_class_table_gives_b_minus_a_with_the_images_of_each_class():
     outputs = made_up_outputs(0)
     table = tables_of_set_length.predicted_class_setlengths(outputs["numbers"], outputs["comparisons"], ["resnet50"],
                                                             "predicted_class_setlengths_appendix", "supplement")
-    # ResNet50 supervised is the third model: 102.4 images, printed as 102. The saved first side (0.85) is class B.
-    assert (r"ResNet50 (SL) & Normal, 0.80 (102) & Indeterminate, 0.85 (102) & $+0.05$ [$0.01$, $0.09$] & 0.120 \\"
+    # ResNet50 supervised is the third model: 102.4 images, printed as 102. The saved first side (2.5) is class B.
+    assert (r"ResNet50 (SL) & Normal, 1.50 (102) & Indeterminate, 2.50 (102) & $+1.00$ [$0.90$, $1.10$] & 0.120 \\"
             in tex(table))
+    assert r" & Indeterminate, 2.50 (102) & Severe, 2.00 (102) & $-0.50$ [$-0.60$, $-0.40$] & 0.120 \\" in tex(table)
     assert len(table.rows) == 6 and table.document == "supplement"
 
 

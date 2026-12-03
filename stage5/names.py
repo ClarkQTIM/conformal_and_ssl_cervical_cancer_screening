@@ -2,7 +2,7 @@
 The names the tables print for the models, and the small pieces of LaTeX that many tables share.
 """
 
-from stage5.formatting import fixed, plain, signed
+from stage5.formatting import fixed, signed
 from stage5.saved_outputs import ARCHITECTURES, ARMS
 
 NAME_OF_ARCHITECTURE = {"densenet121": "DenseNet121", "resnet50": "ResNet50", "efficientnet_v2_s": "EffNetV2S"}
@@ -37,10 +37,11 @@ def with_interval(value, low, high, decimals):
     return f"{fixed(value, decimals)} [{fixed(low, decimals)}, {fixed(high, decimals)}]"
 
 
-def difference_with_interval(difference, low, high, decimals):
-    """For example "$+0.004$ [$-0.009$, $0.016$]": the difference with its sign, in LaTeX's mathematics mode
-    so that a minus sign is printed as one."""
-    return f"${signed(difference, decimals)}$ [${plain(low, decimals)}$, ${plain(high, decimals)}$]"
+def difference_cell(row):
+    """For example "$+0.004$ [$-0.009$, $0.016$]", from a row whose "difference" is a text with its sign
+    ("+0.004") and whose "interval_low" and "interval_high" are texts without a plus sign. Each number is
+    put into LaTeX's mathematics mode so that a minus sign is printed as one."""
+    return f"${row['difference']}$ [${row['interval_low']}$, ${row['interval_high']}$]"
 
 
 def signed_in_text(text, decimals):

@@ -22,7 +22,8 @@ Nothing here was moved or renamed during the tidying: the run records hold these
 | `stage4/sets_by_study_seed0/` | coverage and set length within each study | 5.2.1 |
 | `stage4/six_experiments_seed1/` to `_seed4/`, and the three kinds of folder above for seeds 1 to 4 | the same analyses for the four other training runs | 5.5 |
 | `stage4/paper_figures_seed0_v2/` | Figures 1 and 2 for all six models | 5.3.2 |
-| `stage5/tables_v1/` | every table of the main text and the supplement, as `.tex` and `.csv`, with the record of what they were made from | all tables |
+| `stage5/tables_v2/` | every table of the main text and the supplement, as `.tex` and `.csv`, with the record of what they were made from (39 tables) | all tables |
+| `stage5/tables_v1/` | the first run of the same code, with the 28 tables the manuscript had on 2026-12-02; kept, superseded by `tables_v2/` | none |
 
 ## Checks and measurements, kept as records
 

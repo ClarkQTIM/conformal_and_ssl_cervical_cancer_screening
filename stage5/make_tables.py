@@ -13,9 +13,11 @@ What it does to the numbers
 ---------------------------
 It selects them, rounds them (stage5/formatting.py), and lays them out. It also takes the lowest
 and the highest of the six models where a table gives a range, counts comparisons where a table
-gives a count, and takes one minus the coverage where a table gives the share of images whose
-set does not contain the true class. It computes no statistic, interval or p-value: every one of
-those is in the saved files. It opens no prediction and no file with a row for an image or a woman.
+gives a count, takes one minus the coverage where a table gives the share of images whose set
+does not contain the true class, and, in one table (predicted_normal_by_study), adds saved counts
+of images over the studies and divides one count by that sum. It computes no statistic, interval
+or p-value: every one of those is in the saved files. It opens no prediction and no file with a
+row for an image or a woman.
 
 What it writes, into a new folder
 ---------------------------------
@@ -38,8 +40,8 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from common.run_records import current_git_commit_of_clean_repo, sha256_of_file, write_json_file  # noqa: E402
 from stage2.finetune import claim_empty_run_folder, utc_now_text  # noqa: E402
-from stage5 import (tables_of_classification, tables_of_set_length, tables_of_the_data,  # noqa: E402
-                    tables_of_the_sets, tables_over_the_seeds)
+from stage5 import (tables_of_all_seeds, tables_of_classification, tables_of_set_length,  # noqa: E402
+                    tables_of_the_data, tables_of_the_sets, tables_over_the_seeds)
 from stage5.saved_outputs import FilesRead, load_tables_config, read_all_outputs  # noqa: E402
 from stage5.table_files import write_table  # noqa: E402
 
@@ -89,6 +91,19 @@ def all_tables(outputs_of_each_seed, primary_seed, input_list_report):
             numbers, ARCHITECTURES_IN_THE_SUPPLEMENT, "accuracy_by_setlength_appendix", "supplement"),
         tables_of_set_length.review_rule_full(additions, "marginal", "review_rule_single_full"),
         tables_of_set_length.review_rule_full(additions, "class_conditional", "review_rule_per_class"),
+        # ---- supplement, tables added for claims of the text that had no table
+        tables_of_the_data.calibration_images(primary["analysis_record"]),
+        tables_of_classification.predicted_normal_by_study(by_study),
+        tables_of_set_length.cpsl_by_predicted_and_true(numbers),
+        # ---- supplement, every model of every seed
+        tables_of_all_seeds.all_seeds_auc(outputs_of_each_seed),
+        tables_of_all_seeds.all_seeds_coverage(outputs_of_each_seed, nominal_coverage),
+        tables_of_all_seeds.all_seeds_coverage_by_study(outputs_of_each_seed),
+        tables_of_all_seeds.all_seeds_cpsl_by_predicted_class(outputs_of_each_seed),
+        tables_of_all_seeds.all_seeds_cpsl_of_incorrect_groups(outputs_of_each_seed),
+        tables_of_all_seeds.all_seeds_review_rule(outputs_of_each_seed),
+        tables_of_all_seeds.all_seeds_ssl_sl_set_lengths(outputs_of_each_seed),
+        tables_of_all_seeds.all_seeds_ssl_sl_error_detection(outputs_of_each_seed),
     ]
 
 

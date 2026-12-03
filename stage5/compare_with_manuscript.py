@@ -17,8 +17,8 @@ text, cell for cell.
 
 What it prints
 --------------
-For each table one line: identical, or how many cells differ. Then every differing cell with
-both texts. It changes nothing.
+For each table one line: identical, how many cells differ, or that the manuscript has no table
+with that label yet. Then every differing cell with both texts. It changes nothing.
 
 Usage
 -----
@@ -116,6 +116,9 @@ def comparison_lines(tables_folder, tex_text_of_each_document):
     for document, name, tex_path in generated_tables_in(tables_folder):
         with open(tex_path) as tex_file:
             generated_rows = rows_of_cells(tex_file.read())
+        if "\\label{" + name + "}" not in without_comments(tex_text_of_each_document[document]):
+            summary.append(f"  {document:<10} {name:<38} not in the manuscript (no table has this label)")
+            continue
         manuscript_rows = rows_of_cells(tabular_after_label(tex_text_of_each_document[document], name))
         differences = differences_between(manuscript_rows, generated_rows)
         cells = sum(len(row) for row in generated_rows)
@@ -149,9 +152,10 @@ def main():
         with open(path) as tex_file:
             tex_text_of_each_document[document] = tex_file.read()
     lines, tables_that_differ = comparison_lines(command_line.tables_folder, tex_text_of_each_document)
-    compared = len(generated_tables_in(command_line.tables_folder))
+    not_in_the_manuscript = sum(1 for line in lines if "not in the manuscript" in line)
+    compared = len(generated_tables_in(command_line.tables_folder)) - not_in_the_manuscript
     lines.append(f"RESULT: {compared - tables_that_differ} of {compared} tables are identical to the manuscript's, "
-                 f"{tables_that_differ} differ.")
+                 f"{tables_that_differ} differ; {not_in_the_manuscript} generated tables are not in the manuscript.")
     print("\n".join(lines))
     if command_line.report:
         with open(command_line.report, "x") as report_file:

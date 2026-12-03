@@ -21,7 +21,7 @@ Section numbers are those of the revised manuscript. Output folders are under `s
 | 5.2.1, coverage and set length within each study | `stage4/sets_by_study.py` | `configs/stage4_sets_by_study_seed0.json` | `stage4/sets_by_study_seed0/` | `stage4/README.md`, step 6 |
 | 5.5, the five training runs | the four scripts above with `seed<k>` configs; `stage4/table_over_seeds.py` | `configs/stage4_*_seed<k>.json`, `configs/stage4_table_over_seeds.json` | `stage4/*_seed<k>/`, `stage4/table_over_seeds/` | `stage4/README.md`, step 3 |
 | Figures 1 and 2 | `stage4/paper_figures.py` | none: `--analysis-folder`, `--output-folder` | `stage4/paper_figures_seed0_v2/` | the script's first lines |
-| Every table of the main text and of the supplement | `stage5/make_tables.py` | `configs/stage5_tables.json` | `stage5/tables_v1/` | `stage5/README.md` |
+| Every table of the main text and of the supplement | `stage5/make_tables.py` | `configs/stage5_tables.json` | `stage5/tables_v2/` | `stage5/README.md` |
 | The numbers in the running text | not here yet (stage 5, next step) | | | |
 
 Each stage reads only the saved outputs of the stage before it, checks them against the SHA-256 that stage recorded, and writes the git commit next to its own outputs.

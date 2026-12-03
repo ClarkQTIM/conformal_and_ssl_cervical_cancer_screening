@@ -2,7 +2,7 @@
 The two tables that describe the data: the partitions, and Test Set 2 by study.
 """
 
-from stage5.formatting import whole
+from stage5.formatting import fixed, whole
 from stage5.names import BOTTOMRULE, MIDRULE, TOPRULE, bold, tabular
 from stage5.saved_outputs import CLASS_NAMES
 from stage5.table_files import GeneratedTable, tex_row
@@ -90,3 +90,26 @@ def test2_by_study(counts_by_study, analysis_record):
     lines += [tex_row([row[column] for column in columns]) for row in rows[:-1]]
     lines += [MIDRULE, tex_row([rows[-1][column] for column in columns]), BOTTOMRULE]
     return GeneratedTable("test2_by_study", "main", columns, rows, tabular("lcccccccc", lines))
+
+
+def calibration_images(analysis_record):
+    """How many calibration images of each true class a split has: the mean over the splits, the smallest
+    and the largest number (supplement, label calibration_images). With one threshold per class, the
+    threshold of a class is set from the calibration images of that class alone, so these numbers say
+    how much each threshold rests on. Read from the record of the six experiments, which counted them
+    when it drew the splits."""
+    splits = analysis_record["splits"]
+    columns = ["true_class", "mean", "smallest", "largest"]
+    of_each_class = [(class_name, splits["calibration_images_of_each_class_in_a_split"][str(label)])
+                     for label, class_name in enumerate(CLASS_NAMES)]
+    of_all = splits["calibration_images_in_a_split"]
+    # In every split the classes add up to all calibration images, so their means do too (to the rounding of the record).
+    sum_of_means = sum(counted["mean"] for _, counted in of_each_class)
+    if abs(sum_of_means - of_all["mean"]) > 0.02:
+        raise ValueError(f"the classes have {sum_of_means} calibration images on average, all classes together {of_all['mean']}")
+    rows = [{"true_class": name, "mean": fixed(str(counted["mean"]), 1), "smallest": whole(str(counted["smallest"])),
+             "largest": whole(str(counted["largest"]))} for name, counted in of_each_class + [("All", of_all)]]
+    lines = [TOPRULE, tex_row([bold("True class"), bold("Mean"), bold("Smallest"), bold("Largest")]), MIDRULE]
+    lines += [tex_row([row[column] for column in columns]) for row in rows[:-1]]
+    lines += [MIDRULE, tex_row([rows[-1][column] for column in columns]), BOTTOMRULE]
+    return GeneratedTable("calibration_images", "supplement", columns, rows, tabular("lccc", lines))

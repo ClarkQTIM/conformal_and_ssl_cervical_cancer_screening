@@ -3,8 +3,8 @@ The tables in which the length of the prediction set (CPSL) is used as a signal:
 class, by correctness, as a review rule, and compared between the two arms.
 """
 
-from stage5.formatting import fixed, p_value, whole
-from stage5.names import (BOTTOMRULE, MIDRULE, MODELS, NAME_OF_ARCHITECTURE, TOPRULE, bold, difference_with_interval,
+from stage5.formatting import fixed, p_value, plain, signed, whole
+from stage5.names import (BOTTOMRULE, MIDRULE, MODELS, NAME_OF_ARCHITECTURE, TOPRULE, bold, difference_cell,
                           model_name, p_value_in_tex, tabular, with_interval)
 from stage5.saved_outputs import ARCHITECTURES, ARMS, CLASS_NAMES, one_row
 from stage5.table_files import GeneratedTable, tex_row
@@ -75,13 +75,13 @@ def predicted_class_setlengths(numbers, comparisons, architectures, table_name, 
                        "images_a": images_predicted_as(numbers, architecture, arm, class_a),
                        "class_b": class_b, "mean_b": fixed(saved["first_value"], 2),
                        "images_b": images_predicted_as(numbers, architecture, arm, class_b),
-                       "difference": fixed(saved["difference"], 2), "interval_low": fixed(saved["interval_low"], 2),
-                       "interval_high": fixed(saved["interval_high"], 2), "adjusted_p": p_value(saved["p_value_holm"])}
+                       "difference": signed(saved["difference"], 2), "interval_low": plain(saved["interval_low"], 2),
+                       "interval_high": plain(saved["interval_high"], 2), "adjusted_p": p_value(saved["p_value_holm"])}
                 rows.append(row)
                 lines.append(tex_row([
                     row["model"] if number == 0 else "",
                     f"{class_a}, {row['mean_a']} ({row['images_a']})", f"{class_b}, {row['mean_b']} ({row['images_b']})",
-                    difference_with_interval(saved["difference"], saved["interval_low"], saved["interval_high"], 2),
+                    difference_cell(row),
                     p_value_in_tex(row["adjusted_p"])]))
     lines.append(BOTTOMRULE)
     return GeneratedTable(table_name, document, columns, rows, tabular("lcccc", lines))
@@ -124,13 +124,11 @@ def model_confidence_by_pred_class(numbers, comparisons, architectures, table_na
                     row = {"model": model_name(architecture, arm), "predicted": predicted_class, "ground_truth": true_class,
                            "mean": fixed(saved["first_value"], 2),
                            "images": images_predicted_and_truly(numbers, architecture, arm, predicted_class, true_class),
-                           "difference": fixed(saved["difference"], 2), "interval_low": fixed(saved["interval_low"], 2),
-                           "interval_high": fixed(saved["interval_high"], 2), "adjusted_p": p_value(saved["p_value_holm"])}
+                           "difference": signed(saved["difference"], 2), "interval_low": plain(saved["interval_low"], 2),
+                           "interval_high": plain(saved["interval_high"], 2), "adjusted_p": p_value(saved["p_value_holm"])}
                     rows.append(row)
                     lines.append(tex_row(["", predicted_class, true_class, f"{row['mean']} ({row['images']})",
-                                          difference_with_interval(saved["difference"], saved["interval_low"],
-                                                                   saved["interval_high"], 2),
-                                          p_value_in_tex(row["adjusted_p"])]))
+                                          difference_cell(row), p_value_in_tex(row["adjusted_p"])]))
     lines.append(BOTTOMRULE)
     return GeneratedTable(table_name, document, columns, rows, tabular("lllccc", lines))
 
@@ -160,6 +158,33 @@ def accuracy_by_setlength(numbers, architectures, table_name, document):
                 lines.append(tex_row(cells))
     lines.append(BOTTOMRULE)
     return GeneratedTable(table_name, document, columns, rows, tabular("llccc", lines))
+
+
+def cpsl_by_predicted_and_true(numbers):
+    """Mean CPSL of the images of each predicted class and each true class, with the number of images, for
+    all six models, single threshold (supplement, label cpsl_by_predicted_and_true). These are the nine
+    cells of the figure of the main text, for every model."""
+    columns = ["model", "predicted"]
+    for true_class in CLASS_NAMES:
+        columns += [f"mean_truly_{true_class}", f"images_truly_{true_class}"]
+    rows, lines = [], [TOPRULE, tex_row([bold("Model"), bold("Predicted")] + [bold(f"Truly {name}") for name in CLASS_NAMES])]
+    for architecture, arm in MODELS:
+        lines.append(MIDRULE)
+        for number, predicted_class in enumerate(CLASS_NAMES):
+            row = {"model": model_name(architecture, arm), "predicted": predicted_class}
+            cells = [row["model"] if number == 0 else "", predicted_class]
+            for true_class in CLASS_NAMES:
+                mean = one_row(numbers, conformal_version="marginal", architecture=architecture, arm=arm,
+                               statistic="mean_length_of_nonempty_sets_by_predicted_and_true",
+                               predicted_class=predicted_class, true_class=true_class)["value"]
+                row[f"mean_truly_{true_class}"] = fixed(mean, 2)
+                row[f"images_truly_{true_class}"] = images_predicted_and_truly(numbers, architecture, arm, predicted_class,
+                                                                             true_class)
+                cells.append(f"{row[f'mean_truly_{true_class}']} ({row[f'images_truly_{true_class}']})")
+            rows.append(row)
+            lines.append(tex_row(cells))
+    lines.append(BOTTOMRULE)
+    return GeneratedTable("cpsl_by_predicted_and_true", "supplement", columns, rows, tabular("llccc", lines))
 
 
 # --------------------------------------------------------------------------- the review rule
@@ -234,13 +259,13 @@ def ssl_sl_pred_set_lengths(numbers, comparisons):
                    "sl_images": images_predicted_as(numbers, architecture, "supervised", predicted_class),
                    "ssl_mean": fixed(saved["first_value"], 2),
                    "ssl_images": images_predicted_as(numbers, architecture, "dino", predicted_class),
-                   "difference": fixed(saved["difference"], 2), "interval_low": fixed(saved["interval_low"], 2),
-                   "interval_high": fixed(saved["interval_high"], 2),
+                   "difference": signed(saved["difference"], 2), "interval_low": plain(saved["interval_low"], 2),
+                   "interval_high": plain(saved["interval_high"], 2),
                    "p": p_value(saved["p_value"]), "adjusted_p": p_value(saved["p_value_holm"])}
             rows.append(row)
             lines.append(tex_row([row["model"] if number == 0 else "", predicted_class,
                                   f"{row['sl_mean']} ({row['sl_images']})", f"{row['ssl_mean']} ({row['ssl_images']})",
-                                  difference_with_interval(saved["difference"], saved["interval_low"], saved["interval_high"], 2),
+                                  difference_cell(row),
                                   p_value_in_tex(row["p"]), p_value_in_tex(row["adjusted_p"])]))
     lines.append(BOTTOMRULE)
     return GeneratedTable("ssl_sl_pred_set_lengths", "main", columns, rows, tabular("llccccc", lines))
@@ -258,12 +283,12 @@ def ssl_sl_error_detection(comparisons):
                         statistic="error_detection_by_length_of_nonempty_sets")
         check_ssl_minus_supervised(saved)
         row = {"model": NAME_OF_ARCHITECTURE[architecture], "sl": fixed(saved["second_value"], 2),
-               "ssl": fixed(saved["first_value"], 2), "difference": fixed(saved["difference"], 2),
-               "interval_low": fixed(saved["interval_low"], 2), "interval_high": fixed(saved["interval_high"], 2),
+               "ssl": fixed(saved["first_value"], 2), "difference": signed(saved["difference"], 2),
+               "interval_low": plain(saved["interval_low"], 2), "interval_high": plain(saved["interval_high"], 2),
                "p": p_value(saved["p_value"]), "adjusted_p": p_value(saved["p_value_holm"])}
         rows.append(row)
         lines.append(tex_row([row["model"], row["sl"], row["ssl"],
-                              difference_with_interval(saved["difference"], saved["interval_low"], saved["interval_high"], 2),
+                              difference_cell(row),
                               p_value_in_tex(row["p"]), p_value_in_tex(row["adjusted_p"])]))
     lines.append(BOTTOMRULE)
     return GeneratedTable("ssl_sl_error_detection", "main", columns, rows, tabular("lccccc", lines))

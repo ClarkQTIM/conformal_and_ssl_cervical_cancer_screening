@@ -3,8 +3,10 @@ The tables of classification performance: AUC of the two arms, performance by cl
 performance within each study.
 """
 
-from stage5.formatting import fixed, lowest_and_highest, p_value, whole
-from stage5.names import (BOTTOMRULE, MIDRULE, MODELS, NAME_OF_ARCHITECTURE, TOPRULE, bold, difference_with_interval,
+import decimal
+
+from stage5.formatting import fixed, lowest_and_highest, p_value, plain, signed, whole
+from stage5.names import (BOTTOMRULE, MIDRULE, MODELS, NAME_OF_ARCHITECTURE, TOPRULE, bold, difference_cell,
                           group_heading, model_name, p_value_in_tex, tabular, with_interval)
 from stage5.saved_outputs import ARCHITECTURES, STUDIES, one_row
 from stage5.table_files import GeneratedTable, tex_row
@@ -39,12 +41,12 @@ def ssl_sl_performance(comparisons):
             check_ssl_minus_supervised(saved)
             row = {"model": NAME_OF_ARCHITECTURE[architecture], "class": class_name,
                    "sl": fixed(saved["second_value"], 3), "ssl": fixed(saved["first_value"], 3),
-                   "difference": fixed(saved["difference"], 3), "interval_low": fixed(saved["interval_low"], 3),
-                   "interval_high": fixed(saved["interval_high"], 3),
+                   "difference": signed(saved["difference"], 3), "interval_low": plain(saved["interval_low"], 3),
+                   "interval_high": plain(saved["interval_high"], 3),
                    "p": p_value(saved["p_value"]), "adjusted_p": p_value(saved["p_value_holm"])}
             rows.append(row)
             lines.append(tex_row([row["model"] if number == 0 else "", class_name, row["sl"], row["ssl"],
-                                  difference_with_interval(saved["difference"], saved["interval_low"], saved["interval_high"], 3),
+                                  difference_cell(row),
                                   p_value_in_tex(row["p"]), p_value_in_tex(row["adjusted_p"])]))
     lines.append(BOTTOMRULE)
     return GeneratedTable("ssl_sl_performance", "main", columns, rows, tabular("llccccc", lines))
@@ -168,3 +170,34 @@ def by_study_full(by_study, class_name, table_name):
             lines.append(tex_row(cells))
     lines.append(BOTTOMRULE)
     return GeneratedTable(table_name, "supplement", columns, rows, tabular("lcccc", lines))
+
+
+def predicted_normal_by_study(by_study):
+    """For each model: how many images of each study it predicted as Normal, how many in all, and the share
+    of them that came from NHS (supplement, label predicted_normal_by_study).
+
+    The number of images of a study predicted as Normal is saved as the denominator of the positive
+    predictive value of Normal in that study. The total and the share are worked out here from those
+    saved counts: the total is their sum over the five studies, the share is the count of NHS divided
+    by the total. These are the only numbers of stage 5 that are a sum or a quotient of saved numbers.
+    """
+    study_of_the_share = "NHS"
+    columns = ["model"] + [f"predicted_Normal_{study}" for study in STUDIES] + ["predicted_Normal_all", "share_from_NHS"]
+    rows = []
+    for architecture, arm in MODELS:
+        counts = {study: one_row(by_study, study=study, architecture=architecture, arm=arm,
+                                 statistic="positive_predictive_value", true_class="Normal")["images_in_the_denominator"]
+                  for study in STUDIES}
+        total = sum(int(count) for count in counts.values())
+        if total == 0:
+            raise ValueError(f"{model_name(architecture, arm)}: no image was predicted as Normal, so there is no share")
+        row = {"model": model_name(architecture, arm)}
+        for study in STUDIES:
+            row[f"predicted_Normal_{study}"] = whole(counts[study])
+        row["predicted_Normal_all"] = whole(str(total))
+        row["share_from_NHS"] = fixed(str(decimal.Decimal(counts[study_of_the_share]) / decimal.Decimal(total)), 3)
+        rows.append(row)
+    lines = [TOPRULE, tex_row([bold("Model")] + [bold(study) for study in STUDIES] + [bold("All"), bold("From NHS")]), MIDRULE]
+    lines += [tex_row([row[column] for column in columns]) for row in rows]
+    lines.append(BOTTOMRULE)
+    return GeneratedTable("predicted_normal_by_study", "supplement", columns, rows, tabular("lccccccc", lines))

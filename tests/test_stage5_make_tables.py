@@ -17,11 +17,14 @@ MAIN_TABLES = ["accuracy_by_setlength", "classwise_performance", "coverage", "da
                "model_confidence_by_pred_class", "performance_by_study", "predicted_class_setlengths", "reproducibility",
                "review_rule", "set_composition", "sets_by_study", "sets_by_true_class", "ssl_sl_error_detection",
                "ssl_sl_performance", "ssl_sl_pred_set_lengths", "test2_by_study"]
-SUPPLEMENTARY_TABLES = ["accuracy_by_setlength_appendix", "by_study_normal_full", "by_study_severe_full",
-                        "model_confidence_by_pred_class_appendix", "predicted_class_setlengths_appendix",
-                        "prediction_sets_per_class", "prediction_sets_single", "review_rule_per_class",
-                        "review_rule_single_full", "sets_by_study_full", "sets_by_true_class_per_class",
-                        "sets_by_true_class_single_full"]
+SUPPLEMENTARY_TABLES = ["accuracy_by_setlength_appendix", "all_seeds_auc", "all_seeds_coverage",
+                        "all_seeds_coverage_by_study", "all_seeds_cpsl_by_predicted_class",
+                        "all_seeds_cpsl_of_incorrect_groups", "all_seeds_review_rule", "all_seeds_ssl_sl_error_detection",
+                        "all_seeds_ssl_sl_set_lengths", "by_study_normal_full", "by_study_severe_full", "calibration_images",
+                        "cpsl_by_predicted_and_true", "model_confidence_by_pred_class_appendix",
+                        "predicted_class_setlengths_appendix", "predicted_normal_by_study", "prediction_sets_per_class",
+                        "prediction_sets_single", "review_rule_per_class", "review_rule_single_full", "sets_by_study_full",
+                        "sets_by_true_class_per_class", "sets_by_true_class_single_full"]
 
 
 @pytest.fixture
@@ -45,12 +48,12 @@ def test_every_table_is_written_twice_and_recorded(config):
         record = json.load(record_file)
     assert record["git_commit"] == "made-up-commit"
     assert record["seeds"] == [0, 1] and record["primary_seed"] == 0
-    assert len(record["tables_written"]) == 28
+    assert len(record["tables_written"]) == 39  # 16 of the main text, 23 of the supplement
     # 11 saved files for each of the two seeds, and the report of the input list
     assert len(record["files_read_sha256"]) == 23
     assert config["input_list_report"] in record["files_read_sha256"]
-    # 28 tables, a .tex and a .csv each, and each hash is the hash of the file on disk
-    assert len(record["files_written_sha256"]) == 56
+    # 39 tables, a .tex and a .csv each, and each hash is the hash of the file on disk
+    assert len(record["files_written_sha256"]) == 78
     for relative_path, recorded_hash in record["files_written_sha256"].items():
         with open(os.path.join(output_folder, relative_path), "rb") as written_file:
             assert hashlib.sha256(written_file.read()).hexdigest() == recorded_hash
@@ -66,7 +69,7 @@ def test_a_tex_file_holds_one_tabular_environment_and_its_csv_the_same_numbers(c
     with open(os.path.join(output_folder, "main", "ssl_sl_error_detection.csv")) as csv_file:
         csv_lines = csv_file.read().splitlines()
     assert csv_lines[0] == "model,sl,ssl,difference,interval_low,interval_high,p,adjusted_p"
-    assert csv_lines[1] == "DenseNet121,0.80,0.85,0.05,0.01,0.09,0.020,0.120"
+    assert csv_lines[1] == "DenseNet121,0.80,0.85,+0.05,0.01,0.09,0.020,0.120"
 
 
 def test_the_same_saved_outputs_give_the_same_files(config, tmp_path):

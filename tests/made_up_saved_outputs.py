@@ -7,7 +7,9 @@ can say by hand what a table must show:
 - a number that belongs to one model carries the model's place in the paper's order in its
   second decimal: model 0 (DenseNet121, supervised) has 0.50, model 1 (DenseNet121, DINO) 0.51,
   and so on to model 5 (EfficientNetV2-S, DINO) with 0.55;
-- a difference between the arms is always 0.05 with the interval 0.01 to 0.09.
+- a difference between the arms, and between an incorrect and the correct group, is always 0.05 with
+  the interval 0.01 to 0.09; the differences between predicted classes are listed in
+  BETWEEN_PREDICTED_CLASSES.
 
 `made_up_outputs(seed)` gives the outputs of one seed as `stage5.saved_outputs.read_outputs_of_one_seed`
 returns them; `write_outputs` writes them as files in the layout of the server.
@@ -50,6 +52,12 @@ COUNTS_COLUMNS = ["study", "images", "women"] + [f"images_truly_{name}" for name
 IMAGES_OF_A_STUDY = {"Normal": 10, "Indeterminate": 6, "Severe": 4}
 WOMEN_OF_A_STUDY = {"Normal": 5, "Indeterminate": 3, "Severe": 2}
 INPUT_LIST_SHA256 = "made-up-hash-of-the-input-list"
+# Mean CPSL of the images predicted as each class, the same for every model: Normal 1.5, Indeterminate 2.5,
+# Severe 2.0. The comparisons between two predicted classes, as (class B, class A, mean of B, mean of A,
+# B minus A, lower end, upper end):
+BETWEEN_PREDICTED_CLASSES = [("Indeterminate", "Normal", "2.5", "1.5", "1.0", "0.9", "1.1"),
+                             ("Severe", "Normal", "2.0", "1.5", "0.5", "0.4", "0.6"),
+                             ("Severe", "Indeterminate", "2.0", "2.5", "-0.5", "-0.6", "-0.4")]
 
 
 def filled(columns, **values):
@@ -78,6 +86,10 @@ def made_up_numbers():
                 for statistic in ["count_by_predicted_and_true", "nonempty_sets_by_predicted_and_true"]:
                     rows.append(filled(NUMBERS_COLUMNS, statistic=statistic, predicted_class=predicted, true_class=true,
                                        value=f"3{place}.5", **model))
+                # mean CPSL of a cell: 1.x for a correct prediction, 2.x for an incorrect one, x the model's place
+                rows.append(filled(NUMBERS_COLUMNS, statistic="mean_length_of_nonempty_sets_by_predicted_and_true",
+                                   predicted_class=predicted, true_class=true,
+                                   value=f"1.{place}" if predicted == true else f"2.{place}", **model))
             for set_length in ["0", "1", "2", "3"]:
                 rows.append(filled(NUMBERS_COLUMNS, statistic="accuracy_by_predicted_and_length", predicted_class=predicted,
                                    set_length=set_length, value=of_model(place), interval_low="0.40", interval_high="0.60",
@@ -109,9 +121,11 @@ def made_up_comparisons():
                                **between_the_arms))
         for arm in ARMS:
             within = {"first_arm": arm, "second_arm": arm}
-            for class_b, class_a in [("Indeterminate", "Normal"), ("Severe", "Normal"), ("Severe", "Indeterminate")]:
+            for class_b, class_a, mean_b, mean_a, difference, low, high in BETWEEN_PREDICTED_CLASSES:
                 rows.append(comparison("E2", "marginal", architecture, "mean_length_of_nonempty_sets_by_predicted",
-                                       first_predicted_class=class_b, second_predicted_class=class_a, **within))
+                                       first_predicted_class=class_b, second_predicted_class=class_a, first_value=mean_b,
+                                       second_value=mean_a, difference=difference, interval_low=low, interval_high=high,
+                                       **within))
             for predicted, wrong_classes in [("Normal", ["Indeterminate", "Severe"]), ("Severe", ["Normal", "Indeterminate"])]:
                 for true in wrong_classes:
                     rows.append(comparison("E4", "marginal", architecture, "mean_length_of_nonempty_sets_by_predicted_and_true",
@@ -201,7 +215,11 @@ def made_up_analysis_record(seed):
         "split_file_sha256": "made-up-hash-of-the-splits", "images_whose_box_was_cut_were_left_out": False,
         "conformal": {"alpha": 0.1},
         "splits": {"women_in_each_stratum": {str(label): WOMEN_OF_A_STUDY[name] * studies
-                                             for label, name in enumerate(CLASS_NAMES)}},
+                                             for label, name in enumerate(CLASS_NAMES)},
+                   "calibration_images_of_each_class_in_a_split": {
+                       "0": {"mean": 20.5, "smallest": 18, "largest": 23}, "1": {"mean": 10.25, "smallest": 8, "largest": 12},
+                       "2": {"mean": 4.0, "smallest": 3, "largest": 5}},
+                   "calibration_images_in_a_split": {"mean": 34.75, "smallest": 31, "largest": 38}},
         "git_commit": "made-up-commit",
         "models": [{"architecture": architecture, "arm": arm, "seed": seed, "run_name": f"{architecture}_{arm}_seed{seed}",
                     "whole_partition_was_predicted": True, "input_list_sha256": INPUT_LIST_SHA256}
