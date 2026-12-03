@@ -23,6 +23,8 @@ What it writes, into a new folder
 ---------------------------------
 main/<label>.tex and .csv          one pair for each table of the main text
 supplement/<label>.tex and .csv    one pair for each table of the supplement
+numbers.tex and numbers.csv        the numbers quoted in the running text, each defined from table cells
+                                   (stage5/numbers_in_the_text.py)
 tables_record.json                 the commit, every file read and every file written, with hashes
 
 Usage
@@ -40,8 +42,8 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from common.run_records import current_git_commit_of_clean_repo, sha256_of_file, write_json_file  # noqa: E402
 from stage2.finetune import claim_empty_run_folder, utc_now_text  # noqa: E402
-from stage5 import (tables_of_all_seeds, tables_of_classification, tables_of_set_length,  # noqa: E402
-                    tables_of_the_data, tables_of_the_sets, tables_over_the_seeds)
+from stage5 import (numbers_in_the_text, tables_of_all_seeds, tables_of_classification,  # noqa: E402
+                    tables_of_set_length, tables_of_the_data, tables_of_the_sets, tables_over_the_seeds)
 from stage5.saved_outputs import FilesRead, load_tables_config, read_all_outputs  # noqa: E402
 from stage5.table_files import write_table  # noqa: E402
 
@@ -123,6 +125,10 @@ def make_tables(config, git_commit):
     for table in tables:
         for path in write_table(output_folder, table):
             sha256_of_each_file_written[os.path.relpath(path, output_folder)] = sha256_of_file(path)
+    # the numbers of the running text, each taken from cells of the tables just made
+    numbers = numbers_in_the_text.numbers_in_the_text({f"{table.document}/{table.name}": table.rows for table in tables})
+    for path in numbers_in_the_text.write_numbers(output_folder, numbers):
+        sha256_of_each_file_written[os.path.relpath(path, output_folder)] = sha256_of_file(path)
     seeds = sorted(outputs_of_each_seed)
     write_json_file(os.path.join(output_folder, "tables_record.json"), {
         "finished_at_utc": utc_now_text(),
@@ -138,11 +144,13 @@ def make_tables(config, git_commit):
         },
         "files_read_sha256": files_read.sha256_of_each_path,
         "tables_written": [f"{document}/{name}" for document, name in names],
+        "numbers_of_the_text_written": len(numbers),
         "files_written_sha256": sha256_of_each_file_written,
     })
     print(f"Read the saved outputs of seeds {', '.join(str(seed) for seed in seeds)} "
           f"({len(files_read.sha256_of_each_path)} files).")
-    print(f"Wrote {len(tables)} tables, each as .tex and .csv, and tables_record.json to {output_folder}.")
+    print(f"Wrote {len(tables)} tables, each as .tex and .csv, {len(numbers)} numbers of the text (numbers.tex, "
+          f"numbers.csv), and tables_record.json to {output_folder}.")
     return output_folder
 
 

@@ -52,8 +52,9 @@ def test_every_table_is_written_twice_and_recorded(config):
     # 11 saved files for each of the two seeds, and the report of the input list
     assert len(record["files_read_sha256"]) == 23
     assert config["input_list_report"] in record["files_read_sha256"]
-    # 39 tables, a .tex and a .csv each, and each hash is the hash of the file on disk
-    assert len(record["files_written_sha256"]) == 78
+    # 39 tables, a .tex and a .csv each, and the two files of the numbers of the text; each hash is of the file on disk
+    assert len(record["files_written_sha256"]) == 80 and record["numbers_of_the_text_written"] == 131
+    assert "numbers.tex" in record["files_written_sha256"] and "numbers.csv" in record["files_written_sha256"]
     for relative_path, recorded_hash in record["files_written_sha256"].items():
         with open(os.path.join(output_folder, relative_path), "rb") as written_file:
             assert hashlib.sha256(written_file.read()).hexdigest() == recorded_hash

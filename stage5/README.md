@@ -16,6 +16,7 @@ It writes, into a new folder:
 |---|---|
 | `main/<label>.tex`, `supplement/<label>.tex` | one `tabular` environment for each table, named by the table's `\label` in the manuscript |
 | `main/<label>.csv`, `supplement/<label>.csv` | the same cells, one printed number to a field |
+| `numbers.tex`, `numbers.csv` | the numbers quoted in the running text, each defined from cells of the tables above |
 | `tables_record.json` | the commit, the SHA-256 of every file read and of every file written |
 
 The caption and the label of a table stay in the manuscript. The manuscript reads the body with
@@ -40,6 +41,21 @@ is of the six models of its seed, the three later analyses were built on that se
 experiments (by the hash each of them recorded), and the seeds were analysed on the same images,
 women and splits.
 
+## The numbers in the running text
+
+A number in a sentence is a number of a table said again. `numbers_in_the_text.py` gives each such
+number a name and a definition: one cell of a generated table, the lowest or the highest of several
+cells, a sum of whole-number cells, or (for the class mix of the test set) one count as a percentage
+of another. `make_tables.py` evaluates the definitions on the tables it has just made and writes
+`numbers.tex`. The manuscript reads that file once (`\input{generated/numbers}`) and writes
+`\fromtable{name}` where the number goes; a name that does not exist stops LaTeX. `numbers.csv` lists,
+for every name, its value and the table, columns and rows it was taken from.
+
+Method settings (alpha, the number of splits and of resamplings, epochs and the like), numbers quoted
+from other papers, and the two counts that come from run reports and are in no table (the size of
+the pretraining pool, and the images whose bounding box was cut) are not defined here and stay typed
+in the manuscript.
+
 ## How to run it
 
 ```bash
@@ -56,7 +72,8 @@ python stage5/compare_with_manuscript.py --tables-folder <the output folder> \
 ```
 
 This compares every typed table of the manuscript with its generated twin, cell by cell, and lists
-the cells that differ. It changes nothing.
+the cells that differ. It also lists every `\fromtable{name}` of the manuscript whose name is not in
+`numbers.csv`. It changes nothing.
 
 ## The files
 
@@ -72,5 +89,6 @@ the cells that differ. It changes nothing.
 | `tables_of_the_sets.py` | coverage; which sets occur; sets within each study and each true class |
 | `tables_of_set_length.py` | set length by predicted class and by correctness; the review rule; the two arms compared |
 | `tables_over_the_seeds.py` | the main results of the five seeds side by side |
+| `numbers_in_the_text.py` | the named numbers of the running text and their definitions; writes `numbers.tex` and `numbers.csv` |
 | `tables_of_all_seeds.py` | supplementary tables with every model of every seed on its own row, put together from the rows of the tables above |
 | `compare_with_manuscript.py` | the check of the manuscript's typed tables |

@@ -5,7 +5,8 @@ Check the comparison of a generated table with the table typed in the manuscript
 
 import pytest
 
-from stage5.compare_with_manuscript import comparison_lines, differences_between, rows_of_cells, tabular_after_label
+from stage5.compare_with_manuscript import (comparison_lines, differences_between, names_used_in, numbers_lines,
+                                            rows_of_cells, tabular_after_label)
 
 MANUSCRIPT = r"""
 Some text. % a comment with \label{coverage} that must not count
@@ -90,3 +91,16 @@ def test_the_lines_of_the_comparison_name_each_table_and_each_differing_cell(tmp
     assert "coverage" in text and "1 of 14 cells differ" in text
     assert "other" in text and "identical (3 cells)" in text
     assert "manuscript: 0.807" in text and "generated:  0.808" in text
+
+
+def test_names_asked_for_in_a_manuscript_are_checked_against_the_numbers_file(tmp_path):
+    (tmp_path / "numbers.csv").write_text(
+        "name,value,taken,table,columns,rows\ncoverage-lowest,0.807,x,x,x,x\nimages,938,x,x,x,x\n")
+    text = (r"Coverage ranges from \fromtable{coverage-lowest} to \fromtable{coverage-higest}, "
+            r"again \fromtable{coverage-lowest}. % \fromtable{in-a-comment}")
+    assert names_used_in(text) == ["coverage-lowest", "coverage-higest"]
+    lines, not_defined = numbers_lines(str(tmp_path), {"main": text, "supplement": "no numbers here"})
+    assert not_defined == 1
+    assert lines == ["  main       uses 2 of the 2 named numbers; not defined: 1",
+                     "      no number named 'coverage-higest'",
+                     "  supplement uses 0 of the 2 named numbers; not defined: 0"]

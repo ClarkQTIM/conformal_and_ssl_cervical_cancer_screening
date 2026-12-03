@@ -27,6 +27,7 @@ Usage
 """
 
 import argparse
+import csv
 import os
 import re
 import sys
@@ -140,6 +141,28 @@ def comparison_lines(tables_folder, tex_text_of_each_document):
     return summary + [""] + details, tables_that_differ
 
 
+NAME_USED = re.compile(r"\\fromtable\{([^{}]*)\}")
+
+
+def names_used_in(tex_text):
+    """The names of the numbers a manuscript asks for with \\fromtable{name}, each once, in the order of first use."""
+    return list(dict.fromkeys(NAME_USED.findall(without_comments(tex_text))))
+
+
+def numbers_lines(tables_folder, tex_text_of_each_document):
+    """One line for each document on the names it uses, and the names that numbers.csv does not have."""
+    with open(os.path.join(tables_folder, "numbers.csv"), newline="") as csv_file:
+        defined = {row["name"] for row in csv.DictReader(csv_file)}
+    lines, not_defined = [], 0
+    for document, tex_text in tex_text_of_each_document.items():
+        used = names_used_in(tex_text)
+        missing = [name for name in used if name not in defined]
+        not_defined += len(missing)
+        lines.append(f"  {document:<10} uses {len(used)} of the {len(defined)} named numbers; not defined: {len(missing)}")
+        lines += [f"      no number named {name!r}" for name in missing]
+    return lines, not_defined
+
+
 def main():
     parser = argparse.ArgumentParser(description="Compare the generated tables with the tables typed in the manuscript.")
     parser.add_argument("--tables-folder", required=True, help="the folder written by stage5/make_tables.py")
@@ -156,6 +179,9 @@ def main():
     compared = len(generated_tables_in(command_line.tables_folder)) - not_in_the_manuscript
     lines.append(f"RESULT: {compared - tables_that_differ} of {compared} tables are identical to the manuscript's, "
                  f"{tables_that_differ} differ; {not_in_the_manuscript} generated tables are not in the manuscript.")
+    lines_of_the_numbers, not_defined = numbers_lines(command_line.tables_folder, tex_text_of_each_document)
+    lines += ["", "Numbers of the running text (\\fromtable):"] + lines_of_the_numbers
+    lines.append(f"RESULT: {not_defined} names used in the manuscript are not defined in numbers.csv.")
     print("\n".join(lines))
     if command_line.report:
         with open(command_line.report, "x") as report_file:
