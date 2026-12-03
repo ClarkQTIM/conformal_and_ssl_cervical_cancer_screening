@@ -5,8 +5,8 @@ Usage, from the repo root, with the dr_ssl_sl environment active:
 
     python end_to_end/rerun_analyses.py --seed 0 --output-folder <an absolute path outside the repo that does not exist yet>
 
-It needs no GPU. For seed 0 it takes about three and a half hours on one core, nearly all of it
-the six experiments, so it is meant to be started in the background.
+It needs no GPU. For seed 0 it took 1 hour 23 minutes on 2026-12-02, so it is meant to be started
+in the background.
 
 Why this file exists
 --------------------
@@ -19,17 +19,17 @@ files, byte for byte.
 
 THE GATE. The analyses read predictions of `test2`. This script computes nothing that the analysis
 plan does not hold: it repeats approved analyses with their own configs, to see the same numbers
-again. Chris approved the rerun of seed 0 on 2026-12-02.
+again. Chris approved the rerun of seed 0, and then of seeds 1 to 4, on 2026-12-02.
 
 The steps
 ---------
-    six experiments     stage4/six_experiments.py     about 3 hours for seed 0
-    reviewer additions  stage4/reviewer_additions.py  about 20 minutes
-    by study            stage4/by_study.py            under a minute
-    sets by study       stage4/sets_by_study.py       about 10 minutes
+    six experiments     stage4/six_experiments.py     34 minutes for seed 0 on 2026-12-02
+    reviewer additions  stage4/reviewer_additions.py  33 minutes
+    by study            stage4/by_study.py            1 minute
+    sets by study       stage4/sets_by_study.py       15 minutes
     comparison          every CSV file of the four new folders against the same file of the saved folder
 
-Why the six experiments take hours: 10,000 resamplings of the women, each of which repeats the
+Why the six experiments take this long: 10,000 resamplings of the women, each of which repeats the
 calibration in all 100 splits for six models and two conformal versions. That is 12 million
 calibrations, under a millisecond each, in one process.
 
