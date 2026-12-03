@@ -6,7 +6,7 @@ Check the comparison of a generated table with the table typed in the manuscript
 import pytest
 
 from stage5.compare_with_manuscript import (comparison_lines, differences_between, names_used_in, numbers_lines,
-                                            rows_of_cells, tabular_after_label)
+                                            reads_the_generated_file, rows_of_cells, tabular_after_label)
 
 MANUSCRIPT = r"""
 Some text. % a comment with \label{coverage} that must not count
@@ -91,6 +91,26 @@ def test_the_lines_of_the_comparison_name_each_table_and_each_differing_cell(tmp
     assert "coverage" in text and "1 of 14 cells differ" in text
     assert "other" in text and "identical (3 cells)" in text
     assert "manuscript: 0.807" in text and "generated:  0.808" in text
+
+
+def test_a_table_read_from_its_generated_file_is_reported_as_such_and_not_compared(tmp_path):
+    (tmp_path / "main").mkdir()
+    (tmp_path / "supplement").mkdir()
+    (tmp_path / "main" / "coverage.tex").write_text(GENERATED)
+    (tmp_path / "main" / "other.tex").write_text("\\begin{tabular}{l}\ny \\\\\n\\end{tabular}\n")
+    start = MANUSCRIPT.index("\\begin{tabular}{lcc}")
+    end = MANUSCRIPT.index("\\end{tabular}") + len("\\end{tabular}")
+    manuscript = MANUSCRIPT[:start] + "\\input{generated/main/coverage}" + MANUSCRIPT[end:]
+    # "coverage" is read from its file; the typed tabular that follows later belongs to "other"
+    assert reads_the_generated_file(manuscript, "main", "coverage")
+    assert not reads_the_generated_file(manuscript, "main", "other")
+    assert not reads_the_generated_file(MANUSCRIPT, "main", "coverage")
+    # the file of another document, or of another table, does not count
+    assert not reads_the_generated_file(manuscript.replace("generated/main/", "generated/supplement/"), "main", "coverage")
+    lines, tables_that_differ = comparison_lines(str(tmp_path), {"main": manuscript, "supplement": ""})
+    text = "\n".join(lines)
+    assert "coverage" in text and "read from the generated file" in text
+    assert tables_that_differ == 1 and "1 of 3 cells differ" in text
 
 
 def test_names_asked_for_in_a_manuscript_are_checked_against_the_numbers_file(tmp_path):

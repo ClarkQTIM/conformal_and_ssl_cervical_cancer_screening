@@ -3,9 +3,11 @@ Compare the generated tables with the tables typed in the manuscript, cell by ce
 
 Why this file exists
 --------------------
-Until the manuscript reads its tables from the generated files, its tables are typed text that
-was copied from saved outputs by hand or by scratch scripts. This script finds every place where
-a typed table and its generated twin differ, so that each difference can be looked at.
+A table typed in the manuscript is text that was copied from saved outputs by hand or by scratch
+scripts. This script finds every place where a typed table and its generated twin differ, so that
+each difference can be looked at. A table that the manuscript reads from its generated file
+(\\input{generated/<document>/<label>} in place of the typed `tabular`) cannot differ from it, and
+is reported as such.
 
 How a table is found and compared
 ---------------------------------
@@ -17,8 +19,8 @@ text, cell for cell.
 
 What it prints
 --------------
-For each table one line: identical, how many cells differ, or that the manuscript has no table
-with that label yet. Then every differing cell with both texts. It changes nothing.
+For each table one line: read from the generated file, identical, how many cells differ, or that
+the manuscript has no table with that label yet. Then every differing cell with both texts. It changes nothing.
 
 Usage
 -----
@@ -57,6 +59,20 @@ def tabular_after_label(tex_text, label):
     start = tex_text.index("\\begin{tabular}", tex_text.index(marker))
     end = tex_text.index("\\end{tabular}", start) + len("\\end{tabular}")
     return tex_text[start:end]
+
+
+def reads_the_generated_file(tex_text, document, label):
+    """
+    True when, after \\label{<label>}, the manuscript has \\input{generated/<document>/<label>} and not a typed
+    tabular: whichever of the two comes first after the label decides.
+    """
+    tex_text = without_comments(tex_text)
+    after_the_label = tex_text[tex_text.index("\\label{" + label + "}"):]
+    position_of_input = after_the_label.find("\\input{generated/" + document + "/" + label + "}")
+    position_of_tabular = after_the_label.find("\\begin{tabular}")
+    if position_of_input == -1:
+        return False
+    return position_of_tabular == -1 or position_of_input < position_of_tabular
 
 
 def rows_of_cells(tabular_text):
@@ -120,6 +136,9 @@ def comparison_lines(tables_folder, tex_text_of_each_document):
         if "\\label{" + name + "}" not in without_comments(tex_text_of_each_document[document]):
             summary.append(f"  {document:<10} {name:<38} not in the manuscript (no table has this label)")
             continue
+        if reads_the_generated_file(tex_text_of_each_document[document], document, name):
+            summary.append(f"  {document:<10} {name:<38} read from the generated file (\\input)")
+            continue
         manuscript_rows = rows_of_cells(tabular_after_label(tex_text_of_each_document[document], name))
         differences = differences_between(manuscript_rows, generated_rows)
         cells = sum(len(row) for row in generated_rows)
@@ -176,9 +195,11 @@ def main():
             tex_text_of_each_document[document] = tex_file.read()
     lines, tables_that_differ = comparison_lines(command_line.tables_folder, tex_text_of_each_document)
     not_in_the_manuscript = sum(1 for line in lines if "not in the manuscript" in line)
-    compared = len(generated_tables_in(command_line.tables_folder)) - not_in_the_manuscript
-    lines.append(f"RESULT: {compared - tables_that_differ} of {compared} tables are identical to the manuscript's, "
-                 f"{tables_that_differ} differ; {not_in_the_manuscript} generated tables are not in the manuscript.")
+    read_from_file = sum(1 for line in lines if "read from the generated file" in line)
+    typed = len(generated_tables_in(command_line.tables_folder)) - not_in_the_manuscript - read_from_file
+    lines.append(f"RESULT: {read_from_file} tables are read from their generated file; of the {typed} typed tables "
+                 f"{typed - tables_that_differ} are identical to the generated ones, {tables_that_differ} differ; "
+                 f"{not_in_the_manuscript} generated tables are not in the manuscript.")
     lines_of_the_numbers, not_defined = numbers_lines(command_line.tables_folder, tex_text_of_each_document)
     lines += ["", "Numbers of the running text (\\fromtable):"] + lines_of_the_numbers
     lines.append(f"RESULT: {not_defined} names used in the manuscript are not defined in numbers.csv.")

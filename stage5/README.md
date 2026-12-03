@@ -20,7 +20,7 @@ It writes, into a new folder:
 | `tables_record.json` | the commit, the SHA-256 of every file read and of every file written |
 
 The caption and the label of a table stay in the manuscript. The manuscript reads the body with
-`\input{tables/main/<label>}` in place of the typed `tabular` environment.
+`\input{generated/main/<label>}` in place of the typed `tabular` environment.
 
 ## What it does to the numbers
 
@@ -91,4 +91,4 @@ the cells that differ. It also lists every `\fromtable{name}` of the manuscript 
 | `tables_over_the_seeds.py` | the main results of the five seeds side by side |
 | `numbers_in_the_text.py` | the named numbers of the running text and their definitions; writes `numbers.tex` and `numbers.csv` |
 | `tables_of_all_seeds.py` | supplementary tables with every model of every seed on its own row, put together from the rows of the tables above |
-| `compare_with_manuscript.py` | the check of the manuscript's typed tables |
+| `compare_with_manuscript.py` | the check of the manuscript's tables (typed, or read from the generated files) and of the names of its numbers |
