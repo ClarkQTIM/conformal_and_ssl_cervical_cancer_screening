@@ -10,7 +10,7 @@ import pytest
 
 from stage5.saved_outputs import (FilesRead, check_outputs_of_one_seed, check_seeds_belong_together, load_tables_config,
                                   read_all_outputs)
-from tests.made_up_saved_outputs import made_up_outputs, write_outputs
+from made_up_saved_outputs import made_up_outputs, write_outputs
 
 
 def written_config(tmp_path, seeds=(0, 1)):

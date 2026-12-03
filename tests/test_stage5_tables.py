@@ -13,7 +13,7 @@ import pytest
 from stage4.report import rows_where, the_row_where
 from stage5 import (tables_of_classification, tables_of_set_length, tables_of_the_data, tables_of_the_sets,
                     tables_over_the_seeds)
-from tests.made_up_saved_outputs import made_up_input_list_report, made_up_outputs
+from made_up_saved_outputs import made_up_input_list_report, made_up_outputs
 
 NOMINAL = decimal.Decimal("0.9")
 

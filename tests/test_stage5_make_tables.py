@@ -11,7 +11,7 @@ import pytest
 
 from stage5.compare_with_manuscript import comparison_lines
 from stage5.make_tables import make_tables
-from tests.made_up_saved_outputs import made_up_input_list_report, made_up_outputs, write_outputs
+from made_up_saved_outputs import made_up_input_list_report, made_up_outputs, write_outputs
 
 MAIN_TABLES = ["accuracy_by_setlength", "classwise_performance", "coverage", "dataset_partitions",
                "model_confidence_by_pred_class", "performance_by_study", "predicted_class_setlengths", "reproducibility",

@@ -11,12 +11,18 @@ can say by hand what a table must show:
 
 `made_up_outputs(seed)` gives the outputs of one seed as `stage5.saved_outputs.read_outputs_of_one_seed`
 returns them; `write_outputs` writes them as files in the layout of the server.
+
+Test files import this module by its bare name (`from made_up_saved_outputs import ...`), as they do
+`made_up_pretraining_run`: pytest puts the tests folder on Python's search path. Importing it as
+`tests.made_up_saved_outputs` fails wherever some installed library brings a package of its own
+named `tests`; at commit d59acaf the three test files that did so could not be loaded on the server.
 """
 
 import csv
 import json
 import os
 
+from common.run_records import sha256_of_file
 from stage5.saved_outputs import ARCHITECTURES, ARMS, CLASS_NAMES, STUDIES
 
 MODELS = [(architecture, arm) for architecture in ARCHITECTURES for arm in ARMS]
@@ -244,7 +250,6 @@ def write_json(path, content):
 
 def write_outputs(top_folder, seed, outputs):
     """Write one seed's outputs as files, in four folders as on the server. Returns the four folders by their config keys."""
-    from common.run_records import sha256_of_file
     folders = {key: os.path.join(top_folder, f"{key[:-len('_folder')]}_seed{seed}")
                for key in ["six_experiments_folder", "reviewer_additions_folder", "by_study_folder", "sets_by_study_folder"]}
     for folder in folders.values():
